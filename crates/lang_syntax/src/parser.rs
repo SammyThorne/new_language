@@ -6,7 +6,7 @@
 //! layout tokens, one bad line rarely disturbs the rest of the file.
 
 use crate::ast::*;
-use crate::lexer::lex_fragment;
+use crate::lexer::lex_fragment_in;
 use crate::token::{FPiece, Token, TokenKind};
 use lang_diag::{Diagnostic, Diagnostics, Span, codes};
 
@@ -1895,8 +1895,8 @@ impl Parser<'_> {
         for piece in pieces {
             match piece {
                 FPiece::Literal(text) => parts.push(FStringPart::Literal(text)),
-                FPiece::Code { text, offset, spec, conversion } => {
-                    let tokens = lex_fragment(span.file, &text, offset, self.diags);
+                FPiece::Code { text, offset, spec, conversion, lambda_holes } => {
+                    let tokens = lex_fragment_in(span.file, &text, offset, lambda_holes, self.diags);
                     let mut sub = Parser { tokens: &tokens, pos: 0, line_start: offset as u32, diags: self.diags };
                     let expr = match sub.expr() {
                         Ok(expr) if sub.at(&TokenKind::Eof) => expr,
@@ -1984,6 +1984,7 @@ mod tests {
                 format!("({} if {} else {})", show(then), show(cond), show(otherwise))
             }
             ExprKind::Try(inner) => format!("{}?", show(inner)),
+            ExprKind::SetPlace { value, .. } => format!("set({})", show(value)),
             ExprKind::Spawn(inner) => format!("spawn {}", show(inner)),
             ExprKind::Lambda { params, body } => {
                 format!(

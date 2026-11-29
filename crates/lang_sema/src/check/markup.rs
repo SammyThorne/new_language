@@ -11,12 +11,14 @@
 //! `Html`, is put in as markup; a list or an option of those puts in each element, or nothing.
 //! The type is learnt by checking the hole quietly first (`speculate`).
 
-use super::{Checker, FnCx, Global, error_expr};
+use super::{Checker, FnCx, Global, closest, error_expr};
 use crate::hir;
 use crate::types::{TraitId, Ty, TyKind};
 use lang_diag::{Diagnostic, Span, codes};
 use lang_syntax::ast;
 use lang_syntax::markup::{self, AttrValue, Element, Node};
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 /// The prelude's markup types.
 #[derive(Clone, Copy, Debug)]
@@ -24,181 +26,64 @@ pub(super) struct MarkupTypes {
     static_html: Ty,
     html: Ty,
     html_trait: TraitId,
+    component_trait: TraitId,
 }
 
-/// Elements of HTML and the common SVG ones. A name with a `-` is a custom element.
-const ELEMENTS: &[&str] = &[
-    "a",
-    "abbr",
-    "address",
-    "area",
-    "article",
-    "aside",
-    "audio",
-    "b",
-    "base",
-    "bdi",
-    "bdo",
-    "blockquote",
-    "body",
-    "br",
-    "button",
-    "canvas",
-    "caption",
-    "cite",
-    "code",
-    "col",
-    "colgroup",
-    "data",
-    "datalist",
-    "dd",
-    "del",
-    "details",
-    "dfn",
-    "dialog",
-    "div",
-    "dl",
-    "dt",
-    "em",
-    "embed",
-    "fieldset",
-    "figcaption",
-    "figure",
-    "footer",
-    "form",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "head",
-    "header",
-    "hgroup",
-    "hr",
-    "html",
-    "i",
-    "iframe",
-    "img",
-    "input",
-    "ins",
-    "kbd",
-    "label",
-    "legend",
-    "li",
-    "link",
-    "main",
-    "map",
-    "mark",
-    "menu",
-    "meta",
-    "meter",
-    "nav",
-    "noscript",
-    "object",
-    "ol",
-    "optgroup",
-    "option",
-    "output",
-    "p",
-    "picture",
-    "pre",
-    "progress",
-    "q",
-    "rp",
-    "rt",
-    "ruby",
-    "s",
-    "samp",
-    "script",
-    "search",
-    "section",
-    "select",
-    "slot",
-    "small",
-    "source",
-    "span",
-    "strong",
-    "style",
-    "sub",
-    "summary",
-    "sup",
-    "table",
-    "tbody",
-    "td",
-    "template",
-    "textarea",
-    "tfoot",
-    "th",
-    "thead",
-    "time",
-    "title",
-    "tr",
-    "track",
-    "u",
-    "ul",
-    "var",
-    "video",
-    "wbr", // SVG
-    "svg",
-    "g",
-    "path",
-    "circle",
-    "ellipse",
-    "line",
-    "polyline",
-    "polygon",
-    "rect",
-    "text",
-    "tspan",
-    "defs",
-    "use",
-    "symbol",
-    "clipPath",
-    "mask",
-    "pattern",
-    "linearGradient",
-    "radialGradient",
-    "stop",
-    "image",
-    "foreignObject",
-    "marker",
-    "filter",
-    "desc",
-];
+/// The element, attribute and event tables (`html_data.txt`, Fang task P2.2).
+struct HtmlData {
+    global: HashSet<&'static str>,
+    boolean: HashSet<&'static str>,
+    url: HashSet<&'static str>,
+    foreign: HashSet<&'static str>,
+    /// Each element's own attributes.
+    elements: HashMap<&'static str, HashSet<&'static str>>,
+    /// For each event name, the event types a handler may take.
+    events: HashMap<&'static str, Vec<&'static str>>,
+}
 
-/// Attributes that are present or absent; a value for one must be a `bool`.
-const BOOLEAN_ATTRIBUTES: &[&str] = &[
-    "allowfullscreen",
-    "async",
-    "autofocus",
-    "autoplay",
-    "checked",
-    "controls",
-    "default",
-    "defer",
-    "disabled",
-    "formnovalidate",
-    "hidden",
-    "inert",
-    "ismap",
-    "itemscope",
-    "loop",
-    "multiple",
-    "muted",
-    "nomodule",
-    "novalidate",
-    "open",
-    "playsinline",
-    "readonly",
-    "required",
-    "reversed",
-    "selected",
-];
-
-/// Attributes holding a URL: a value from a hole is checked at run time (`javascript:` URLs are
-/// replaced).
-const URL_ATTRIBUTES: &[&str] = &["href", "src", "action", "formaction", "poster", "cite", "data", "xlink:href"];
+fn html_data() -> &'static HtmlData {
+    static DATA: OnceLock<HtmlData> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let mut data = HtmlData {
+            global: HashSet::new(),
+            boolean: HashSet::new(),
+            url: HashSet::new(),
+            foreign: HashSet::new(),
+            elements: HashMap::new(),
+            events: HashMap::new(),
+        };
+        for line in include_str!("html_data.txt").lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (head, rest) = line.split_once(':').expect("a `head: names` line");
+            let names = rest.split_whitespace();
+            match head.split_once(' ') {
+                Some(("element", name)) => {
+                    data.elements.insert(name, names.collect());
+                }
+                Some(("event", ty)) => {
+                    for event in names {
+                        data.events.entry(event).or_default().push(ty);
+                    }
+                }
+                _ => {
+                    let set = match head {
+                        "global" => &mut data.global,
+                        "boolean" => &mut data.boolean,
+                        "url" => &mut data.url,
+                        "foreign" => &mut data.foreign,
+                        "void" => continue,
+                        other => panic!("unknown line `{other}:` in html_data.txt"),
+                    };
+                    set.extend(names);
+                }
+            }
+        }
+        data
+    })
+}
 
 /// The value of a boolean attribute that is present, which the runtime writes as the bare name.
 const PRESENT: &str = "\u{0}";
@@ -224,6 +109,61 @@ fn list(items: Vec<ast::Expr>, span: Span) -> ast::Expr {
     ex(ast::ExprKind::List(items), span)
 }
 
+/// `lambda: body`.
+fn thunk(body: ast::Expr) -> ast::Expr {
+    let span = body.span;
+    ex(ast::ExprKind::Lambda { params: Vec::new(), body: Box::new(body) }, span)
+}
+
+/// Whether an expression reads nothing that can change: literals, names (locals, parameters
+/// and constants), lambdas, and operators and f-strings made of those. Markup puts anything else
+/// in as a function that the runtime runs again when what it reads changes.
+fn is_fixed(expr: &ast::Expr) -> bool {
+    use ast::ExprKind as K;
+    match &expr.kind {
+        K::Int(_) | K::Float(_) | K::Str(_) | K::Bool(_) | K::None | K::Name(_) | K::Lambda { .. } => true,
+        K::FString(parts) => parts.iter().all(|p| match p {
+            ast::FStringPart::Literal(_) => true,
+            ast::FStringPart::Expr { expr, .. } => is_fixed(expr),
+        }),
+        K::Unary { operand, .. } => is_fixed(operand),
+        K::Binary { lhs, rhs, .. } => is_fixed(lhs) && is_fixed(rhs),
+        K::Tuple(items) | K::List(items) => items.iter().all(is_fixed),
+        _ => false,
+    }
+}
+
+/// The place an expression names, for `bind:` and `ref`: `self.field`, `a.b[i]`.
+fn as_place(expr: &ast::Expr) -> Option<ast::Target> {
+    let kind = match &expr.kind {
+        ast::ExprKind::Attr { object, name } => {
+            ast::TargetKind::Attr { object: (**object).clone(), field: name.clone() }
+        }
+        ast::ExprKind::Index { object, index } => {
+            ast::TargetKind::Index { object: (**object).clone(), index: (**index).clone() }
+        }
+        _ => return None,
+    };
+    Some(ast::Target { kind, span: expr.span })
+}
+
+/// `place = value`, as an expression.
+fn set_place(place: ast::Target, value: ast::Expr) -> ast::Expr {
+    let span = place.span;
+    ex(ast::ExprKind::SetPlace { target: Box::new(place), value: Box::new(value) }, span)
+}
+
+/// The last part of a type's name: `KeyboardEvent` for `dom.KeyboardEvent`.
+fn short_name(shown: &str) -> &str {
+    shown.rsplit('.').next().unwrap_or(shown)
+}
+
+/// The `fang.dom` struct for an element: `Input` for `<input>`.
+fn element_struct(tag: &str) -> String {
+    let mut chars = tag.chars();
+    chars.next().map(|c| c.to_ascii_uppercase().to_string() + chars.as_str()).unwrap_or_default()
+}
+
 impl Checker<'_, '_> {
     pub(super) fn find_markup_types(&mut self) {
         let static_html = match self.globals.get("StaticHtml") {
@@ -235,13 +175,38 @@ impl Checker<'_, '_> {
             other => panic!("the Fang prelude must define the trait {name}, found {other:?}"),
         };
         let html_trait = trait_named(self, "Html");
+        let component_trait = trait_named(self, "Component");
         let html = self.types.dyn_(html_trait);
-        self.markup = Some(MarkupTypes { static_html, html, html_trait });
+        self.markup = Some(MarkupTypes { static_html, html, html_trait, component_trait });
     }
 
     /// Whether an f-string expected as `ty` is markup.
     pub(super) fn is_markup_type(&self, ty: Ty) -> bool {
         self.markup.is_some_and(|m| ty == m.static_html || ty == m.html)
+    }
+
+    /// W0901: an f-string whose type is left to be `str` but which starts like markup.
+    pub(super) fn warn_markup_as_str(&mut self, parts: &[ast::FStringPart], span: Span) {
+        if self.markup.is_none() {
+            return;
+        }
+        let Some(ast::FStringPart::Literal(first)) = parts.first() else { return };
+        let first = first.trim_start();
+        let looks_like_tag =
+            first.starts_with('<') && first[1..].starts_with(|c: char| c.is_ascii_alphabetic()) && first.contains('>');
+        let closes =
+            parts.iter().any(|p| matches!(p, ast::FStringPart::Literal(t) if t.contains("</") || t.contains("/>")));
+        if looks_like_tag && closes {
+            self.diags.push(
+                Diagnostic::warning(
+                    codes::MARKUP_AS_STR,
+                    "this f-string looks like markup, but it is a `str`",
+                    span,
+                    "a `str`, so its holes are not escaped as markup",
+                )
+                .with_help("give it a type to make it markup: `row: Html = f\"...\"`"),
+            );
+        }
     }
 
     pub(super) fn markup_fstring(
@@ -322,6 +287,14 @@ impl Lower<'_> {
         }
     }
 
+    /// The hole's expression as written, for `bind:` and `ref`, which name a place.
+    fn hole_place(&self, index: usize) -> Option<ast::Expr> {
+        match self.hole(index) {
+            ast::FStringPart::Expr { expr, spec: None, conversion: None } => Some(expr.clone()),
+            _ => None,
+        }
+    }
+
     /// Mark f-strings in a hole's lists, comprehensions and conditionals as markup, by passing
     /// them to `__h_static` (or `__h_html`), whose parameter makes them markup.
     fn markup_inside(&self, expr: ast::Expr) -> ast::Expr {
@@ -362,13 +335,55 @@ impl Lower<'_> {
                 Node::Text(text) => call("__h_node", vec![call("__h_text", vec![string(text, span)], span)], span),
                 Node::Hole(index) => {
                     let expr = self.hole_expr(*index);
+                    self.warn_unkeyed(checker, &expr);
                     let ty = self.type_of(checker, cx, &expr);
-                    self.as_node(checker, expr, ty, 0)
+                    let fixed = is_fixed(&expr);
+                    let node = self.as_node(checker, expr, ty, 0);
+                    if self.is_static || fixed {
+                        node
+                    } else {
+                        call("__h_node", vec![call("__h_dyn", vec![thunk(node)], span)], span)
+                    }
                 }
                 Node::Element(element) if element.is_component() => self.component(checker, cx, element),
                 Node::Element(element) => call("__h_node", vec![self.element(checker, cx, element)], span),
             })
             .collect()
+    }
+
+    /// W0902: a comprehension of elements without `key=`, over a list that is filtered or
+    /// reordered, so items would be matched by position.
+    fn warn_unkeyed(&self, checker: &mut Checker, expr: &ast::Expr) {
+        if self.is_static {
+            return;
+        }
+        let ast::ExprKind::ListComp { element, clauses } = &expr.kind else { return };
+        let reordered = clauses.iter().any(|c| {
+            !c.conditions.is_empty()
+                || matches!(&c.iter.kind, ast::ExprKind::Call { callee, .. }
+                    if matches!(&callee.kind, ast::ExprKind::Name(n) if n == "sorted" || n == "reversed"))
+        });
+        if !reordered {
+            return;
+        }
+        let markup = match &element.kind {
+            ast::ExprKind::Call { args, .. } => args.first().map(|a| &a.value),
+            _ => None,
+        };
+        let Some(ast::Expr { kind: ast::ExprKind::FString(parts), .. }) = markup else { return };
+        let Ok(nodes) = markup::parse(parts) else { return };
+        let keyed = matches!(nodes.as_slice(), [Node::Element(e)] if e.attrs.iter().any(|a| a.name == "key"));
+        if !keyed {
+            checker.diags.push(
+                Diagnostic::warning(
+                    codes::UNKEYED_LIST,
+                    "this list is filtered or reordered, but its items have no `key=`",
+                    expr.span,
+                    "items are matched by position",
+                )
+                .with_help("add `key={...}` with a unique id to the item's top element, so items keep their state when the list changes"),
+            );
+        }
     }
 
     /// Code that puts a value of type `ty` in the page, as an `Html`.
@@ -383,6 +398,17 @@ impl Lower<'_> {
         }
         if ty == self.types.static_html || (checker.implements(ty, self.types.html_trait) && !self.is_dyn(checker, ty))
         {
+            if self.is_static && checker.implements(ty, self.types.component_trait) {
+                let shown = checker.display(ty);
+                self.fail_help(
+                    checker,
+                    codes::NOT_STATIC,
+                    format!("`StaticHtml` cannot contain the component `{shown}`, which may change"),
+                    span,
+                    "not static",
+                    Some("change the return type to `Html`"),
+                );
+            }
             return node(value);
         }
         if self.is_dyn(checker, ty) {
@@ -437,53 +463,222 @@ impl Lower<'_> {
         ty == self.types.html || matches!(checker.types.kind(ty), TyKind::Dyn(_))
     }
 
-    /// `__h_el(tag, [name, value, ...], [children])`.
+    /// F0200 for an element HTML does not have.
+    fn check_element(&mut self, checker: &mut Checker, tag: &str) {
+        let data = html_data();
+        if tag.contains('-') || data.elements.contains_key(tag) || data.foreign.contains(tag) {
+            return;
+        }
+        let suggestion = closest(tag, data.elements.keys().copied().chain(data.foreign.iter().copied()));
+        let help = match suggestion {
+            Some(s) => format!(
+                "did you mean `<{s}>`? Custom elements have a `-` in their name; components start with a capital letter"
+            ),
+            None => "custom elements have a `-` in their name; components start with a capital letter".to_string(),
+        };
+        self.fail_help(
+            checker,
+            codes::UNKNOWN_ELEMENT,
+            format!("unknown element `<{tag}>`"),
+            self.span,
+            "not an HTML element",
+            Some(&help),
+        );
+    }
+
+    /// F0200 for an attribute the element does not have.
+    fn check_attribute(&mut self, checker: &mut Checker, tag: &str, attr: &str) {
+        let data = html_data();
+        let Some(own) = data.elements.get(tag) else { return };
+        if attr.starts_with("data-") || attr.starts_with("aria-") || data.global.contains(attr) || own.contains(attr) {
+            return;
+        }
+        let help = if let Some(event) = attr.strip_prefix("on").filter(|e| data.events.contains_key(e)) {
+            format!("handlers are attached with `on:{event}={{function}}`")
+        } else {
+            match closest(attr, own.iter().copied().chain(data.global.iter().copied())) {
+                Some(s) => format!("did you mean `{s}`?"),
+                None => "`data-*` and `aria-*` attributes are allowed on any element".into(),
+            }
+        };
+        self.fail_help(
+            checker,
+            codes::UNKNOWN_ELEMENT,
+            format!("`<{tag}>` has no attribute `{attr}`"),
+            self.span,
+            "unknown attribute",
+            Some(&help),
+        );
+    }
+
+    /// `__h_el(tag, [name, value, ...], [children])`, wrapped in the calls that add what changes:
+    /// `__h_attr`, `__h_class`, `__h_style`, `__h_on0`/`__h_on1`, `__h_bind`, `__h_ref`, `__h_key`.
     fn element(&mut self, checker: &mut Checker, cx: &mut FnCx, element: &Element) -> ast::Expr {
         let span = self.span;
-        if !element.tag.contains('-') && !ELEMENTS.contains(&element.tag.as_str()) {
-            self.fail_help(
-                checker,
-                codes::UNKNOWN_ELEMENT,
-                format!("unknown element `<{}>`", element.tag),
-                span,
-                "not an HTML element",
-                Some("custom elements have a `-` in their name; components start with a capital letter"),
-            );
-        }
+        let tag = element.tag.as_str();
+        self.check_element(checker, tag);
         let mut attrs = Vec::new();
+        // Each is a function name and the arguments after the node.
+        let mut wrappers: Vec<(&'static str, Vec<ast::Expr>)> = Vec::new();
+        let mut key = None;
+        let input_type = element.attrs.iter().find_map(|a| match (&a.name[..], &a.value) {
+            ("type", AttrValue::Text(t)) => Some(t.clone()),
+            _ => None,
+        });
         for attr in &element.attrs {
-            if let Some((namespace, _)) = attr.name.split_once(':')
-                && namespace != "xlink"
-                && namespace != "xml"
-            {
-                let message = if self.is_static {
-                    format!("`StaticHtml` cannot contain `{}`: events and bindings need `Html`", attr.name)
-                } else {
-                    format!("`{}` needs components with state, which are not built yet (Fang Phase 3)", attr.name)
-                };
-                let code = if self.is_static { codes::NOT_STATIC } else { codes::NOT_SUPPORTED };
-                self.fail(checker, code, message, span, "not available here");
+            let namespaced = attr.name.split_once(':').filter(|(ns, _)| *ns != "xlink" && *ns != "xml");
+            if let Some((namespace, local)) = namespaced {
+                match namespace {
+                    "on" | "bind" if self.is_static => {
+                        let what = if namespace == "on" { "event handlers" } else { "bindings" };
+                        self.fail_help(
+                            checker,
+                            codes::NOT_STATIC,
+                            format!("`StaticHtml` cannot contain {what} (`{}`)", attr.name),
+                            span,
+                            "not static",
+                            Some("change the return type to `Html`"),
+                        );
+                    }
+                    "on" => {
+                        if let Some(w) = self.handler(checker, cx, local, &attr.value) {
+                            wrappers.push(w);
+                        }
+                    }
+                    "bind" => {
+                        if let Some(w) = self.binding(checker, cx, tag, input_type.as_deref(), local, &attr.value) {
+                            wrappers.push(w);
+                        }
+                    }
+                    "class" => {
+                        let value = match &attr.value {
+                            AttrValue::Present => ex(ast::ExprKind::Bool(true), span),
+                            AttrValue::Hole(index) => self.hole_expr(*index),
+                            AttrValue::Text(_) => {
+                                self.fail(
+                                    checker,
+                                    codes::NOT_BOOL,
+                                    format!("`{}` needs a `bool`: `{}={{condition}}`", attr.name, attr.name),
+                                    span,
+                                    "not a `bool`",
+                                );
+                                continue;
+                            }
+                        };
+                        let ty = self.type_of(checker, cx, &value);
+                        if ty != Ty::BOOL && ty != Ty::ERROR {
+                            let shown = checker.display(ty);
+                            self.fail(
+                                checker,
+                                codes::NOT_BOOL,
+                                format!(
+                                    "`{}` adds or removes a class, so it needs a `bool`, found `{shown}`",
+                                    attr.name
+                                ),
+                                value.span,
+                                "not a `bool`",
+                            );
+                        }
+                        wrappers.push(("__h_class", vec![string(local, span), thunk(value)]));
+                    }
+                    "style" => {
+                        let value = match &attr.value {
+                            AttrValue::Text(text) => string(text, span),
+                            AttrValue::Hole(index) => {
+                                let expr = self.hole_expr(*index);
+                                let ty = self.type_of(checker, cx, &expr);
+                                if ty == Ty::STR || ty == Ty::ERROR { expr } else { call("str", vec![expr], span) }
+                            }
+                            AttrValue::Present => {
+                                self.fail(
+                                    checker,
+                                    codes::MARKUP_ATTRIBUTE,
+                                    format!("`{}` needs a value", attr.name),
+                                    span,
+                                    "no value",
+                                );
+                                continue;
+                            }
+                        };
+                        wrappers.push(("__h_style", vec![string(local, span), thunk(value)]));
+                    }
+                    other => {
+                        self.fail_help(
+                            checker,
+                            codes::MARKUP_ATTRIBUTE,
+                            format!("unknown attribute prefix `{other}:` in `{}`", attr.name),
+                            span,
+                            "unknown prefix",
+                            Some("the prefixes are `on:`, `bind:`, `class:` and `style:`"),
+                        );
+                    }
+                }
                 continue;
             }
+            match attr.name.as_str() {
+                "key" => {
+                    key = Some(match &attr.value {
+                        AttrValue::Text(text) => string(text, span),
+                        AttrValue::Hole(index) => self.hole_expr(*index),
+                        AttrValue::Present => ex(ast::ExprKind::Bool(true), span),
+                    });
+                    continue;
+                }
+                "ref" if self.is_static => {
+                    self.fail_help(
+                        checker,
+                        codes::NOT_STATIC,
+                        "`StaticHtml` cannot contain `ref`".into(),
+                        span,
+                        "not static",
+                        Some("change the return type to `Html`"),
+                    );
+                    continue;
+                }
+                "ref" => {
+                    if let Some(w) = self.reference(checker, cx, tag, &attr.value) {
+                        wrappers.push(w);
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            self.check_attribute(checker, tag, &attr.name);
             let value = match &attr.value {
                 AttrValue::Present => string(PRESENT, span),
                 AttrValue::Text(text) => string(text, span),
                 AttrValue::Hole(index) => {
                     let expr = self.hole_expr(*index);
                     let ty = self.type_of(checker, cx, &expr);
-                    self.attr_value(checker, &attr.name, expr, ty)
+                    let fixed = is_fixed(&expr);
+                    let value = self.attr_value(checker, &attr.name, expr, ty);
+                    if !self.is_static && !fixed {
+                        wrappers.push(("__h_attr", vec![string(&attr.name, span), thunk(value)]));
+                        ex(ast::ExprKind::None, span)
+                    } else {
+                        value
+                    }
                 }
             };
             attrs.push(string(&attr.name, span));
             attrs.push(value);
         }
         let children = self.children(checker, cx, &element.children);
-        call("__h_el", vec![string(&element.tag, span), list(attrs, span), list(children, span)], span)
+        let mut node = call("__h_el", vec![string(tag, span), list(attrs, span), list(children, span)], span);
+        for (function, mut args) in wrappers {
+            args.insert(0, node);
+            node = call(function, args, span);
+        }
+        if let Some(key) = key {
+            node = call("__h_key", vec![node, key], span);
+        }
+        node
     }
 
     fn attr_value(&mut self, checker: &mut Checker, attr: &str, value: ast::Expr, ty: Ty) -> ast::Expr {
         let span = value.span;
-        let boolean = BOOLEAN_ATTRIBUTES.contains(&attr);
+        let data = html_data();
+        let boolean = data.boolean.contains(attr);
         if ty == Ty::ERROR {
             return value;
         }
@@ -524,13 +719,238 @@ impl Lower<'_> {
             );
             return value;
         };
-        if URL_ATTRIBUTES.contains(&attr) && ty == Ty::STR {
+        if data.url.contains(attr) && ty == Ty::STR {
             return call("__h_url", vec![text], span);
         }
         text
     }
 
-    /// `Card(title="x", children=[...])`, as an `Html`.
+    /// `on:event={handler}`: `__h_on0` for a handler that takes nothing, `__h_on1` for one that
+    /// takes the event, whose type must fit the event (the `event` lines of `html_data.txt`).
+    fn handler(
+        &mut self,
+        checker: &mut Checker,
+        cx: &mut FnCx,
+        event: &str,
+        value: &AttrValue,
+    ) -> Option<(&'static str, Vec<ast::Expr>)> {
+        let span = self.span;
+        let AttrValue::Hole(index) = value else {
+            self.fail_help(
+                checker,
+                codes::MARKUP_ATTRIBUTE,
+                format!("`on:{event}` needs a function: `on:{event}={{handler}}`"),
+                span,
+                "not a function",
+                Some("handlers are functions, not JavaScript text"),
+            );
+            return None;
+        };
+        let data = html_data();
+        let types = data.events.get(event);
+        if types.is_none() && !event.contains('-') {
+            let help = closest(event, data.events.keys().copied()).map_or_else(
+                || "custom events have a `-` in their name".to_string(),
+                |s| format!("did you mean `on:{s}`?"),
+            );
+            self.fail_help(
+                checker,
+                codes::UNKNOWN_ELEMENT,
+                format!("unknown event `{event}`"),
+                span,
+                "not a DOM event",
+                Some(&help),
+            );
+            return None;
+        }
+        let handler = self.hole_expr(*index);
+        let ty = self.type_of(checker, cx, &handler);
+        if ty == Ty::ERROR {
+            return Some(("__h_on0", vec![string(event, span), handler]));
+        }
+        let TyKind::Func(params, _) = checker.types.kind(ty).clone() else {
+            let shown = checker.display(ty);
+            self.fail_help(
+                checker,
+                codes::BAD_MARKUP_VALUE,
+                format!("`on:{event}` needs a function, found `{shown}`"),
+                handler.span,
+                "not a function",
+                Some("pass a method (`self.save`) or a lambda (`lambda: self.select(item)`)"),
+            );
+            return None;
+        };
+        match params.as_slice() {
+            [] => Some(("__h_on0", vec![string(event, span), handler])),
+            [param] => {
+                let shown = checker.display(*param);
+                let short = short_name(&shown);
+                let fits = short == "Event" || types.is_some_and(|t| t.contains(&short));
+                if !fits {
+                    let wanted = types.map_or("Event".to_string(), |t| {
+                        t.iter().map(|t| format!("`{t}`")).collect::<Vec<_>>().join(" or ")
+                    });
+                    self.fail(
+                        checker,
+                        codes::BAD_MARKUP_VALUE,
+                        format!("a handler for `{event}` takes {wanted}, but this one takes `{shown}`"),
+                        handler.span,
+                        "wrong event type",
+                    );
+                    return None;
+                }
+                Some(("__h_on1", vec![string(event, span), handler]))
+            }
+            _ => {
+                self.fail(
+                    checker,
+                    codes::BAD_MARKUP_VALUE,
+                    format!("a handler takes nothing or the event, but this one takes {} arguments", params.len()),
+                    handler.span,
+                    "too many parameters",
+                );
+                None
+            }
+        }
+    }
+
+    /// `bind:property={place}`: `__h_bind(node, property, lambda: place, lambda: place = ...)`,
+    /// with the type rules of the spec's "Forms and binding" table (F0306).
+    fn binding(
+        &mut self,
+        checker: &mut Checker,
+        cx: &mut FnCx,
+        tag: &str,
+        input_type: Option<&str>,
+        property: &str,
+        value: &AttrValue,
+    ) -> Option<(&'static str, Vec<ast::Expr>)> {
+        let span = self.span;
+        let expr = match value {
+            AttrValue::Hole(index) => self.hole_place(*index),
+            _ => None,
+        };
+        let Some(expr) = expr else {
+            self.fail(
+                checker,
+                codes::BAD_BINDING,
+                format!("`bind:{property}` needs a field: `bind:{property}={{self.field}}`"),
+                span,
+                "not a field",
+            );
+            return None;
+        };
+        let Some(place) = as_place(&expr) else {
+            self.fail_help(
+                checker,
+                codes::BAD_BINDING,
+                format!("`bind:{property}` needs a field it can set, not a value"),
+                expr.span,
+                "not a field",
+                Some("bind to a field, such as `self.draft` or `self.form.email`"),
+            );
+            return None;
+        };
+        let ty = self.type_of(checker, cx, &expr);
+        if ty == Ty::ERROR {
+            return None;
+        }
+        let shown = checker.display(ty);
+        let numeric = matches!(input_type, Some("number" | "range"));
+        let problem = match property {
+            "value" => {
+                if !matches!(tag, "input" | "textarea" | "select") {
+                    Some(format!("`bind:value` works on `<input>`, `<textarea>` and `<select>`, not `<{tag}>`"))
+                } else if ty == Ty::STR {
+                    None
+                } else if ty == Ty::INT || ty == Ty::FLOAT {
+                    (!numeric || tag != "input").then(|| {
+                        format!("`bind:value` to a `{shown}` needs `<input type=\"number\">` or `type=\"range\"`")
+                    })
+                } else {
+                    Some(format!("`bind:value` needs a `str`, `int` or `float` field, found `{shown}`"))
+                }
+            }
+            "checked" => (ty != Ty::BOOL || tag != "input")
+                .then(|| format!("`bind:checked` needs a `bool` field on a checkbox, found `{shown}` on `<{tag}>`")),
+            "group" => (ty != Ty::STR || tag != "input")
+                .then(|| format!("`bind:group` needs a `str` field on radio buttons, found `{shown}` on `<{tag}>`")),
+            "files" => {
+                let fits = match checker.types.kind(ty) {
+                    TyKind::List(elem) => short_name(&checker.display(*elem)) == "File",
+                    _ => false,
+                };
+                (!fits || tag != "input").then(|| {
+                    format!("`bind:files` needs a `list[File]` field on `<input type=\"file\">`, found `{shown}`")
+                })
+            }
+            other => Some(format!(
+                "unknown binding `bind:{other}`; the bindings are `value`, `checked`, `group` and `files`"
+            )),
+        };
+        if let Some(message) = problem {
+            self.fail(checker, codes::BAD_BINDING, message, expr.span, "cannot bind this");
+            return None;
+        }
+        let write = thunk(set_place(place, call("__h_bind_value", Vec::new(), span)));
+        Some(("__h_bind", vec![string(property, span), thunk(expr), write]))
+    }
+
+    /// `ref={self.field}`: the field, of type `X?` for the element's `fang.dom` struct `X`, is
+    /// set to the element once it exists.
+    fn reference(
+        &mut self,
+        checker: &mut Checker,
+        cx: &mut FnCx,
+        tag: &str,
+        value: &AttrValue,
+    ) -> Option<(&'static str, Vec<ast::Expr>)> {
+        let span = self.span;
+        let expr = match value {
+            AttrValue::Hole(index) => self.hole_place(*index),
+            _ => None,
+        };
+        let Some((expr, place)) = expr.and_then(|e| as_place(&e).map(|p| (e, p))) else {
+            self.fail(
+                checker,
+                codes::BAD_BINDING,
+                "`ref` needs a field: `ref={self.field}`".into(),
+                span,
+                "not a field",
+            );
+            return None;
+        };
+        let ty = self.type_of(checker, cx, &expr);
+        if ty == Ty::ERROR {
+            return None;
+        }
+        let wanted = element_struct(tag);
+        let fits = checker.types.option_inner(ty).is_some_and(|inner| {
+            let shown = checker.display(inner);
+            let short = short_name(&shown);
+            short == wanted || short == "Element"
+        });
+        if !fits {
+            let shown = checker.display(ty);
+            self.fail_help(
+                checker,
+                codes::BAD_BINDING,
+                format!("`ref` on `<{tag}>` needs a field of type `{wanted}?`, found `{shown}`"),
+                expr.span,
+                "wrong type",
+                Some(&format!(
+                    "declare it as `priv {}: {wanted}? = None`, with `from fang.dom import {wanted}`",
+                    "field"
+                )),
+            );
+            return None;
+        }
+        let write = thunk(set_place(place, call("__h_ref_value", Vec::new(), span)));
+        Some(("__h_ref", vec![write]))
+    }
+
+    /// `Card(title="x", children=[...])`, as an `Html`. In `Html`, a component whose props
+    /// read values is made again when they change (the runtime then updates the existing one).
     fn component(&mut self, checker: &mut Checker, cx: &mut FnCx, element: &Element) -> ast::Expr {
         let span = self.span;
         let mut segments = element.tag.split('.');
@@ -542,24 +962,42 @@ impl Lower<'_> {
                 span,
             );
         }
-        let mut args: Vec<ast::Arg> = element
-            .attrs
-            .iter()
-            .map(|attr| {
-                let value = match &attr.value {
-                    AttrValue::Present => ex(ast::ExprKind::Bool(true), span),
-                    AttrValue::Text(text) => string(text, span),
-                    AttrValue::Hole(index) => self.hole_expr(*index),
-                };
-                ast::Arg { name: Some(ast::Ident { name: attr.name.clone(), span }), value }
-            })
-            .collect();
+        let mut key = None;
+        let mut fixed = true;
+        let mut args: Vec<ast::Arg> = Vec::new();
+        for attr in &element.attrs {
+            let value = match &attr.value {
+                AttrValue::Present => ex(ast::ExprKind::Bool(true), span),
+                AttrValue::Text(text) => string(text, span),
+                AttrValue::Hole(index) => self.hole_expr(*index),
+            };
+            if attr.name == "key" {
+                key = Some(value);
+                continue;
+            }
+            if attr.name.contains(':') {
+                self.fail_help(
+                    checker,
+                    codes::BAD_MARKUP_VALUE,
+                    format!("components take props, not `{}`", attr.name),
+                    span,
+                    "not a prop",
+                    Some("pass a function as a prop, such as `on_save={self.save}`"),
+                );
+                continue;
+            }
+            fixed &= is_fixed(&value);
+            args.push(ast::Arg { name: Some(ast::Ident { name: attr.name.clone(), span }), value });
+        }
         if !element.children.is_empty() {
             let children = self.children(checker, cx, &element.children);
             args.push(ast::Arg {
                 name: Some(ast::Ident { name: "children".into(), span }),
                 value: list(children, span),
             });
+        }
+        if !element.tag.contains('.') {
+            self.check_props(checker, &element.tag, &args);
         }
         let component = ex(ast::ExprKind::Call { callee: Box::new(callee), args }, span);
         if self.is_static {
@@ -576,6 +1014,73 @@ impl Lower<'_> {
                 );
             }
         }
-        call("__h_node", vec![component], span)
+        let mut node = call("__h_node", vec![component], span);
+        if !self.is_static && !fixed {
+            node = call("__h_node", vec![call("__h_dyn", vec![thunk(node)], span)], span);
+        }
+        if let Some(key) = key {
+            node = call("__h_node", vec![call("__h_key", vec![node, key], span)], span);
+        }
+        node
+    }
+
+    /// F0300 and F0301 for a `@component` struct's props, listing the props it has.
+    fn check_props(&mut self, checker: &mut Checker, tag: &str, args: &[ast::Arg]) {
+        let Some(&(Global::Struct(id), _)) = checker.globals.get(tag) else { return };
+        let ty = checker.structs[id.0].ty;
+        if !checker.implements(ty, self.types.component_trait) {
+            return;
+        }
+        let fields: Vec<(String, bool, bool)> =
+            checker.structs[id.0].fields.iter().map(|f| (f.name.clone(), f.private, f.default.is_some())).collect();
+        let props: Vec<&str> = fields.iter().filter(|f| !f.1 && f.0 != "children").map(|f| f.0.as_str()).collect();
+        let listed = if props.is_empty() {
+            format!("`{tag}` has no props")
+        } else {
+            format!(
+                "the props of `{tag}` are {}",
+                props.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ")
+            )
+        };
+        for arg in args {
+            let Some(arg_name) = &arg.name else { continue };
+            match fields.iter().find(|f| f.0 == arg_name.name) {
+                Some((_, true, _)) => self.fail_help(
+                    checker,
+                    codes::PRIV_PROP,
+                    format!("`{}` is `priv` state of `{tag}`, so markup cannot set it", arg_name.name),
+                    arg.value.span,
+                    "a `priv` field",
+                    Some(&listed),
+                ),
+                Some(_) => {}
+                None => {
+                    let help = match closest(&arg_name.name, props.iter().copied()) {
+                        Some(s) => format!("did you mean `{s}`? {listed}"),
+                        None => listed.clone(),
+                    };
+                    self.fail_help(
+                        checker,
+                        codes::BAD_MARKUP_VALUE,
+                        format!("`{tag}` has no prop `{}`", arg_name.name),
+                        arg.value.span,
+                        "unknown prop",
+                        Some(&help),
+                    );
+                }
+            }
+        }
+        for (field, private, has_default) in &fields {
+            if !private && !has_default && !args.iter().any(|a| a.name.as_ref().is_some_and(|n| &n.name == field)) {
+                self.fail_help(
+                    checker,
+                    codes::BAD_MARKUP_VALUE,
+                    format!("`<{tag}>` needs the prop `{field}`"),
+                    self.span,
+                    "missing prop",
+                    Some(&listed),
+                );
+            }
+        }
     }
 }

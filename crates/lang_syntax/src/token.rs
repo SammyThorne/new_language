@@ -19,6 +19,8 @@ pub enum FPiece {
         offset: usize,
         spec: Option<(String, usize)>,
         conversion: Option<char>,
+        /// Lexed by `lex_with_lambda_holes`: the code is lexed the same way.
+        lambda_holes: bool,
     },
 }
 

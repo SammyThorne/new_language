@@ -6,9 +6,13 @@
 # often define their own `Node`, and a prelude name cannot be redefined.)
 
 trait Html(Display):
-    """Markup, which may update itself once Fang has components with state. A `StaticHtml` is
-    accepted wherever an `Html` is. Printing it gives its HTML."""
-    pass
+    """Markup, which may update itself: it can hold events, bindings and components with state.
+    A `StaticHtml` is accepted wherever an `Html` is. Printing it gives its HTML."""
+
+    def __node(self) -> StaticHtml:
+        """The markup tree the runtime puts in the page. A type that only implements `Html`
+        through `Display` is shown as its text."""
+        return __h_text(self.to_str())
 
 struct StaticHtml:
     """Markup that never changes: it can be rendered to text on any server, and needs no
@@ -20,7 +24,49 @@ impl Display for StaticHtml:
         return __h_render(self)
 
 impl Html for StaticHtml:
-    pass
+    def __node(self) -> StaticHtml:
+        return self
+
+trait Component(Html):
+    """A struct marked `@component`: its fields are its props and state, and `render` builds
+    its markup. `mount` runs after its markup is in the page, `unmount` before it is removed."""
+
+    def render(self) -> Html
+
+    def mount(self):
+        pass
+
+    def unmount(self):
+        pass
+
+    def __props(self) -> list[str]:
+        """The names of the fields a parent sets (all but the `priv` ones)."""
+        return []
+
+struct PanicInfo:
+    """What an `ErrorBoundary`'s fallback is told about a panic."""
+    message: str
+
+struct ErrorBoundary:
+    """Shows its children, or, once a panic happens while rendering them, running their effects
+    or handling their events, the markup `fallback` makes."""
+    fallback: def(PanicInfo) -> Html
+    children: list[Html] = []
+
+impl Component for ErrorBoundary:
+    def render(self) -> Html:
+        return __h_boundary(lambda message: self.fallback(PanicInfo(message)), self.children)
+
+    def __props(self) -> list[str]:
+        return ["fallback", "children"]
+
+impl Html for ErrorBoundary:
+    def __node(self) -> StaticHtml:
+        return __h_comp(self)
+
+impl Display for ErrorBoundary:
+    def to_str(self) -> str:
+        return __h_render(__h_comp(self))
 
 @extern("lrt_unsafe_html")
 def unsafe_html(html: str) -> StaticHtml
@@ -55,3 +101,45 @@ def __h_static(markup: StaticHtml) -> StaticHtml:
 
 def __h_html(markup: Html) -> Html:
     return markup
+
+# Markup in `Html` (not `StaticHtml`) may change. The checker passes the parts that read values
+# as functions, which the runtime runs again when what they read changes.
+
+@extern("lrt_h_comp")
+def __h_comp(component: Component) -> StaticHtml
+
+@extern("lrt_h_boundary")
+def __h_boundary(fallback: def(str) -> Html, children: list[Html]) -> StaticHtml
+
+@extern("lrt_h_dyn")
+def __h_dyn(node: def() -> Html) -> StaticHtml
+
+@extern("lrt_h_attr")
+def __h_attr(node: Html, name: str, value: def() -> str?) -> StaticHtml
+
+@extern("lrt_h_class")
+def __h_class(node: Html, name: str, on: def() -> bool) -> StaticHtml
+
+@extern("lrt_h_style")
+def __h_style(node: Html, property: str, value: def() -> str) -> StaticHtml
+
+@extern("lrt_h_on0")
+def __h_on0[R](node: Html, event: str, handler: def() -> R) -> StaticHtml
+
+@extern("lrt_h_on1")
+def __h_on1[E, R](node: Html, event: str, handler: def(E) -> R) -> StaticHtml
+
+@extern("lrt_h_bind")
+def __h_bind[T](node: Html, property: str, read: def() -> T, write: def() -> None) -> StaticHtml
+
+@extern("lrt_h_bind_value")
+def __h_bind_value[T]() -> T
+
+@extern("lrt_h_ref")
+def __h_ref(node: Html, write: def() -> None) -> StaticHtml
+
+@extern("lrt_h_ref_value")
+def __h_ref_value[T]() -> T
+
+@extern("lrt_h_key")
+def __h_key[K](node: Html, key: K) -> StaticHtml

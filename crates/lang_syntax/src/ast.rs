@@ -388,6 +388,13 @@ pub enum ExprKind {
         params: Vec<Ident>,
         body: Box<Expr>,
     },
+    /// `object.field = value` (or `container[index] = value`) as an expression of type `None`.
+    /// The parser never makes one: Fang's markup checking does, for the setters that `bind:`
+    /// and `ref` attributes need.
+    SetPlace {
+        target: Box<Target>,
+        value: Box<Expr>,
+    },
     /// `[element for target in iter if condition]`
     ListComp {
         element: Box<Expr>,

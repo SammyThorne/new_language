@@ -311,7 +311,12 @@ impl<'m> Checker<'_, 'm> {
         if resolve {
             self.resolve_bounds(&params, &function.generics);
         }
-        if !function.annotations.is_empty() {
+        // Fang's externs are JavaScript functions, which take any value, so they may be generic.
+        let fang_extern = self.dialect == super::Dialect::Fang
+            && function.annotations.len() == 1
+            && function.annotations[0].name.name == "extern"
+            && self.generic_extern_symbol(function).is_some();
+        if !function.annotations.is_empty() && !fang_extern {
             let span = function.annotations[0].span;
             self.error(Diagnostic::error(
                 codes::BAD_ANNOTATION,
@@ -369,9 +374,23 @@ impl<'m> Checker<'_, 'm> {
         self.self_ty = saved_self;
         let id = FuncId(self.signatures.len());
         self.signatures.push(signature);
-        self.bodies.push(Some(Body { ast, self_ty: target, bindings, mode, extern_symbol: None }));
+        let extern_symbol = if self.dialect == super::Dialect::Fang { self.generic_extern_symbol(ast) } else { None };
+        self.bodies.push(Some(Body { ast, self_ty: target, bindings, mode, extern_symbol }));
         self.generic_fns[index].instances.insert(args, id);
         id
+    }
+
+    /// The symbol of a generic `@extern("symbol")` function without a body (Fang only).
+    fn generic_extern_symbol(&self, function: &ast::Function) -> Option<String> {
+        let annotation = function.annotations.iter().find(|a| a.name.name == "extern")?;
+        match annotation.args.as_slice() {
+            [ast::AnnotationArg { keyword: None, value: ast::AnnotationValue::Str(symbol), .. }]
+                if !function.has_body && function.self_param.is_none() =>
+            {
+                Some(symbol.clone())
+            }
+            _ => None,
+        }
     }
 
     // ---- generic types ------------------------------------------------------------------
@@ -722,6 +741,16 @@ impl<'m> Checker<'_, 'm> {
                 ps.iter().zip(&as_).all(|(p, a)| self.unify(*p, *a, params, found))
             }
             (TyKind::Func(pp, pr), TyKind::Func(ap, ar)) if pp.len() == ap.len() => {
+                // A function that returns nothing gives its result type: `None` here is a type,
+                // not the `None` value that fits any `T?` (Fang: handlers such as `lambda: self.save()`).
+                if self.dialect == super::Dialect::Fang
+                    && ar == Ty::NONE
+                    && let TyKind::Param(index) = self.types.kind(pr).clone()
+                    && let Some(position) = params.iter().position(|p| p.index == index)
+                    && found[position].is_none()
+                {
+                    found[position] = Some(Ty::NONE);
+                }
                 pp.iter().zip(&ap).all(|(p, a)| self.unify(*p, *a, params, found)) && self.unify(pr, ar, params, found)
             }
             (TyKind::Struct(_) | TyKind::Enum(_), TyKind::Struct(_) | TyKind::Enum(_)) => {

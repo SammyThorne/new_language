@@ -1,0 +1,145 @@
+# HTML elements, attributes and events, for Fang's markup checking (Fang task P2.2).
+#
+# Hand-encoded from the HTML Living Standard's index (https://html.spec.whatwg.org/multipage/indices.html,
+# "Elements", "Attributes" and "Events", as of 2026-11). Fang's scripts/check-html-data.mjs checks
+# every element and attribute here against a real browser. Lines:
+#
+#   global: NAME...            attributes every HTML element has
+#   boolean: NAME...           attributes that are present or absent
+#   url: NAME...               attributes holding a URL (checked at run time)
+#   void: NAME...              elements with no content
+#   foreign: NAME...           SVG and MathML elements: their attributes are not checked
+#   element NAME: ATTRIBUTE...  an HTML element and the attributes it has besides the global ones
+#   event TYPE: NAME...        DOM events and the Fang event type a handler may take
+
+global: accesskey autocapitalize autocorrect autofocus class contenteditable dir draggable enterkeyhint hidden id inert inputmode is itemid itemprop itemref itemscope itemtype lang nonce popover role slot spellcheck style tabindex title translate writingsuggestions
+boolean: allowfullscreen alpha async autofocus autoplay checked controls default defer disabled formnovalidate hidden inert ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required reversed selected shadowrootclonable shadowrootdelegatesfocus shadowrootserializable
+url: action cite data formaction href itemid manifest ping poster src xlink:href
+void: area base br col embed hr img input link meta source track wbr
+
+element a: download href hreflang ping referrerpolicy rel target type
+element abbr:
+element address:
+element area: alt coords download href ping referrerpolicy rel shape target
+element article:
+element aside:
+element audio: autoplay controls crossorigin loop muted preload src
+element b:
+element base: href target
+element bdi:
+element bdo:
+element blockquote: cite
+element body:
+element br:
+element button: command commandfor disabled form formaction formenctype formmethod formnovalidate formtarget name popovertarget popovertargetaction type value
+element canvas: height width
+element caption:
+element cite:
+element code:
+element col: span
+element colgroup: span
+element data: value
+element datalist:
+element dd:
+element del: cite datetime
+element details: name open
+element dfn:
+element dialog: closedby open
+element div:
+element dl:
+element dt:
+element em:
+element embed: height src type width
+element fieldset: disabled form name
+element figcaption:
+element figure:
+element footer:
+element form: accept-charset action autocomplete enctype method name novalidate rel target
+element h1:
+element h2:
+element h3:
+element h4:
+element h5:
+element h6:
+element head:
+element header:
+element hgroup:
+element hr:
+element html:
+element i:
+element iframe: allow allowfullscreen height loading name referrerpolicy sandbox src srcdoc width
+element img: alt crossorigin decoding fetchpriority height ismap loading referrerpolicy sizes src srcset usemap width
+element input: accept alpha alt autocomplete checked colorspace dirname disabled form formaction formenctype formmethod formnovalidate formtarget height list max maxlength min minlength multiple name pattern placeholder popovertarget popovertargetaction readonly required size src step type value width
+element ins: cite datetime
+element kbd:
+element label: for
+element legend:
+element li: value
+element link: as blocking color crossorigin disabled fetchpriority href hreflang imagesizes imagesrcset integrity media referrerpolicy rel sizes type
+element main:
+element map: name
+element mark:
+element menu:
+element meta: charset content http-equiv media name
+element meter: high low max min optimum value
+element nav:
+element noscript:
+element object: data form height name type width
+element ol: reversed start type
+element optgroup: disabled label
+element option: disabled label selected value
+element output: for form name
+element p:
+element picture:
+element pre:
+element progress: max value
+element q: cite
+element rp:
+element rt:
+element ruby:
+element s:
+element samp:
+element script: async blocking crossorigin defer fetchpriority integrity nomodule referrerpolicy src type
+element search:
+element section:
+element select: autocomplete disabled form multiple name required size
+element slot: name
+element small:
+element source: height media sizes src srcset type width
+element span:
+element strong:
+element style: blocking media
+element sub:
+element summary:
+element sup:
+element table:
+element tbody:
+element td: colspan headers rowspan
+element template: shadowrootclonable shadowrootdelegatesfocus shadowrootmode shadowrootserializable
+element textarea: autocomplete cols dirname disabled form maxlength minlength name placeholder readonly required rows wrap
+element tfoot:
+element th: abbr colspan headers rowspan scope
+element thead:
+element time: datetime
+element title:
+element tr:
+element track: default kind label src srclang
+element u:
+element ul:
+element var:
+element video: autoplay controls crossorigin height loop muted playsinline poster preload src width
+element wbr:
+
+foreign: svg math g path circle ellipse line polyline polygon rect text tspan textPath defs use symbol clipPath mask pattern linearGradient radialGradient stop image foreignObject marker filter desc title metadata switch view animate animateMotion animateTransform set feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting feDisplacementMap feDropShadow feFlood feGaussianBlur feImage feMerge feMergeNode feMorphology feOffset feSpecularLighting feTile feTurbulence mi mn mo ms mtext mrow msup msub mfrac msqrt mroot mtable mtr mtd semantics annotation
+
+event MouseEvent: click dblclick mousedown mouseup mousemove mouseover mouseout mouseenter mouseleave contextmenu auxclick
+event PointerEvent: click auxclick contextmenu pointerdown pointerup pointermove pointerover pointerout pointerenter pointerleave pointercancel gotpointercapture lostpointercapture
+event KeyboardEvent: keydown keyup
+event InputEvent: input beforeinput change
+event SubmitEvent: submit
+event FocusEvent: focus blur focusin focusout
+event WheelEvent: wheel
+event DragEvent: drag dragstart dragend dragenter dragleave dragover drop
+event TouchEvent: touchstart touchend touchmove touchcancel
+event ClipboardEvent: copy cut paste
+event Event: abort cancel canplay canplaythrough close durationchange emptied ended error invalid load loadeddata loadedmetadata loadstart pause play playing progress ratechange reset resize scroll scrollend seeked seeking select stalled suspend timeupdate toggle volumechange waiting

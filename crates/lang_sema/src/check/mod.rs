@@ -20,6 +20,7 @@
 mod builtins;
 mod closures;
 mod completion;
+mod component;
 mod concurrency;
 mod consts;
 mod expr;
@@ -227,6 +228,22 @@ fn run(
     assert!(!prelude_diags.has_errors(), "the prelude does not parse");
 
     let errors_before = diags.error_count();
+    // Fang's `@component` structs become ordinary structs and impls before checking.
+    let mut generated: Vec<(usize, lang_diag::FileId)> = Vec::new();
+    let desugared: Vec<ast::Module> = match dialect {
+        Dialect::Viper => Vec::new(),
+        Dialect::Fang => inputs
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let mut module = m.ast.clone();
+                if let Some(file) = component::desugar(&mut module, sources, diags) {
+                    generated.push((i + 1, file));
+                }
+                module
+            })
+            .collect(),
+    };
     let mut checker = Checker::new(diags, prelude_file, sources);
     checker.dialect = dialect;
     if indexed {
@@ -234,11 +251,15 @@ fn run(
     }
     checker.stdlib_modules = std::iter::once(true).chain(inputs.iter().map(|m| m.stdlib)).collect();
     let modules: Vec<(String, &ast::Module)> = std::iter::once((PRELUDE_NAME.to_string(), &prelude))
-        .chain(inputs.iter().map(|m| (m.name.clone(), m.ast)))
+        .chain(inputs.iter().enumerate().map(|(i, m)| (m.name.clone(), desugared.get(i).unwrap_or(m.ast))))
         .collect();
     let module = modules.last().expect("at least one module").1;
     let module_name = modules.last().expect("at least one module").0.clone();
     checker.start_modules(&modules);
+    for (index, file) in generated {
+        checker.file_module.insert(file, index);
+        checker.generated_files.push(file);
+    }
     for (index, (_, m)) in modules.iter().enumerate() {
         checker.enter_module(index);
         checker.declare(m);

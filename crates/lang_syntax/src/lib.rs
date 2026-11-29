@@ -10,5 +10,5 @@ pub mod markup;
 mod parser;
 pub mod token;
 
-pub use lexer::{lex, lex_fragment};
+pub use lexer::{lex, lex_fragment, lex_with_lambda_holes};
 pub use parser::parse;

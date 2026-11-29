@@ -12,7 +12,8 @@ A test (`every_code_has_a_section` in `crates/lang_cli/tests/errors.rs`) fails w
 | [Syntax](#syntax-errors) | E0100 to E0104 | The tokens do not form a program |
 | [Names](#name-errors) | E0200 to E0204 | A name that is missing, repeated or used too early |
 | [Types and checking](#type-and-checking-errors) | E0300 to E0341 | Everything the type checker finds |
-| [Warnings](#warnings) | W0001 to W0004 | Code that compiles but is probably a mistake |
+| [Fang dialect](#fang-dialect-errors) | F0100 to F0306 | Markup and components, in Fang only |
+| [Warnings](#warnings) | W0001 to W0004, W0901 to W0902 | Code that compiles but is probably a mistake |
 
 
 ## Lexical errors
@@ -1157,7 +1158,7 @@ error[F0101]: a value inside quotes in `href="..."`: put the whole value in brac
 
 ### F0200: unknown element
 
-Markup names an element that HTML (or SVG) does not have.
+Markup names an element that HTML (or SVG) does not have, an attribute the element does not have, or an event the DOM does not have.
 
 From Fang's `tests/ui/markup_unknown_element.fg`:
 
@@ -1168,8 +1169,10 @@ error[F0200]: unknown element `<blink>`
 2 |     return f"<blink>old</blink>"
   |            ^^^^^^^^^^^^^^^^^^^^^ not an HTML element
   |
-  = help: custom elements have a `-` in their name; components start with a capital letter
+  = help: did you mean `<link>`? Custom elements have a `-` in their name; components start with a capital letter
 ```
+
+An unknown attribute gets the same code, with the closest attribute the element has. An attribute such as `onclick` is pointed to `on:click`, since handlers are functions, not JavaScript text.
 
 **What to do.** Use an HTML element, a custom element (its name has a `-`, such as `my-widget`), or a component (its name starts with a capital letter, such as `<Card>`).
 
@@ -1191,6 +1194,24 @@ error[F0300]: a `def()` cannot be put in markup
 
 **What to do.** Put in text (anything with `Display`), a `StaticHtml` or `Html`, or a list or option of those. Call a function rather than putting the function itself.
 
+### F0301: private state set from markup
+
+Markup sets a `priv` field of a component. `priv` fields are the component's own state; only fields without `priv` are props.
+
+From Fang's `tests/ui/component_props.fg`:
+
+```text
+error[F0301]: `count` is `priv` state of `Counter`, so markup cannot set it
+  --> tests/ui/component_props.fg:14:35
+   |
+14 |         <Counter label="a" count={3} />
+   |                                   ^ a `priv` field
+   |
+   = help: the props of `Counter` are `label`, `step`
+```
+
+**What to do.** Pass one of the props listed in the help line, or remove `priv` from the field if a parent should be able to set it.
+
 ### F0302: not static
 
 A function returning `StaticHtml` would contain something that may change: an event handler or binding, or a value or component of type `Html`.
@@ -1208,6 +1229,58 @@ error[F0302]: `StaticHtml` cannot contain `<Live>`, which gives `Html`
 ```
 
 **What to do.** Return `Html` instead of `StaticHtml`. `StaticHtml` is the type for markup that can be rendered on a server and needs no JavaScript, so it holds only text and other `StaticHtml`.
+
+### F0303: `render` waits
+
+`render`, a hole or attribute value in its markup, or a function one of them calls, waits (for `http`, `time.sleep`, a task, a channel or a lock). `render` builds the page at once and its holes run again whenever what they read changes, so none of them may pause.
+
+From Fang's `tests/ui/render_waits.fg`:
+
+```text
+error[F0303]: `render` cannot wait: it calls `Clock.label`, which waits
+  --> tests/ui/render_waits.fg:13:22
+   |
+13 |         return f"<p>{self.label()}</p>"
+   |                      ^^^^^^^^^^^^ waits here
+   |
+   = help: load data with a `Resource`, or wait in a handler or in `mount`
+```
+
+**What to do.** Load data with a `Resource`, which shows a loading state while it waits, or do the waiting in an event handler or in `mount` and store the result in a field.
+
+### F0304: `render` changes state
+
+`render`, a hole or attribute value in its markup, or a function one of them calls, writes a field, item or collection reachable from `self`. Holes run again whenever what they read changes, so a write there could change the page while it is being drawn, or loop. Event handlers and the setters of `bind:` and `ref=` are not part of `render` and may write. The check follows values: writing a local list made in `render` is fine, writing one taken from a field is not.
+
+From Fang's `tests/ui/render_writes.fg`:
+
+```text
+error[F0304]: `render` cannot change state: it calls `Counter.bump`, which changes the state it is given
+  --> tests/ui/render_writes.fg:11:9
+   |
+11 |         self.bump()
+   |         ^^^^^^^^^^^ writes state
+   |
+   = help: make the change in a handler or in `mount`; `render` only describes the page
+```
+
+**What to do.** Move the change into an event handler or `mount`. To compute a value from state, return it from a method that only reads.
+
+### F0306: bad binding
+
+A `bind:` or `ref=` whose target does not fit: a value that is not a field or item that can be set, a field of the wrong type for the binding, or an element that does not have the property.
+
+From Fang's `tests/ui/markup_bindings.fg`:
+
+```text
+error[F0306]: `bind:value` to a `int` needs `<input type="number">` or `type="range"`
+  --> tests/ui/markup_bindings.fg:11:32
+   |
+11 |             <input bind:value={self.age} />
+   |                                ^^^^^^^^ cannot bind this
+```
+
+**What to do.** Bind `value` to a `str` field (or an `int` or `float` field on `type="number"` or `type="range"`), `checked` to a `bool` field on a checkbox, `group` to a `str` field on radio buttons, and `files` to a `list[dom.File]` field. `ref=` takes a field of type `dom.X?` for the element.
 
 ## Warnings
 
@@ -1282,3 +1355,39 @@ warning[W0004]: `open_acount` is imported but never used
 ```
 
 **What to do.** Remove the import, or use it. For `from m import a, b` each name is checked on its own.
+
+### W0901: markup written as a string
+
+In Fang only: an f-string that starts like an HTML element is used as a `str`, because nothing gives it a markup type. Its holes are then not escaped as markup, and it cannot hold events or components.
+
+From Fang's `tests/ui/markup_as_str.fg`:
+
+```text
+warning[W0901]: this f-string looks like markup, but it is a `str`
+ --> tests/ui/markup_as_str.fg:3:12
+  |
+3 |     page = f"<p>Hello, {name}</p>"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^ a `str`, so its holes are not escaped as markup
+  |
+  = help: give it a type to make it markup: `row: Html = f"..."`
+```
+
+**What to do.** Give the value a type, `row: Html = f"..."`, or return it from a function declared `-> Html` or `-> StaticHtml`. If it really is text, ignore the warning or start the string differently.
+
+### W0902: unkeyed list from filtered or sorted state
+
+In Fang only: a comprehension in markup filters (`if`) or reorders (`sorted`, `reversed`) its items, and the items' top element has no `key=`. Without keys, items are matched by position, so when the list changes, the state of one item (an open editor, focus, a component's fields) can end up on another.
+
+From Fang's `tests/ui/markup_unkeyed.fg`:
+
+```text
+warning[W0902]: this list is filtered or reordered, but its items have no `key=`
+  --> tests/ui/markup_unkeyed.fg:13:14
+   |
+13 |         <ul>{[f"<li>{i.name}</li>" for i in self.items if i.shown]}</ul>
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ items are matched by position
+   |
+   = help: add `key={...}` with a unique id to the item's top element, so items keep their state when the list changes
+```
+
+**What to do.** Add `key={...}` with a unique, stable id to the top element of each item: `f"<li key={t.id}>..."`.

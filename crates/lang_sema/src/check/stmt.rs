@@ -665,7 +665,7 @@ impl Checker<'_, '_> {
 
     // ---- assignment ---------------------------------------------------------------------
 
-    fn assign(
+    pub(super) fn assign(
         &mut self,
         cx: &mut FnCx,
         target: &ast::Target,

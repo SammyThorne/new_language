@@ -17,11 +17,33 @@ pub fn lex(file: FileId, text: &str, diags: &mut Diagnostics) -> Vec<Token> {
     lexer.tokens
 }
 
+/// Lex a file of the Fang dialect: as `lex`, except that an f-string hole starting with
+/// `lambda` is a lambda with no format spec, so markup can hold `on:click={lambda: ...}`
+/// without parentheses.
+pub fn lex_with_lambda_holes(file: FileId, text: &str, diags: &mut Diagnostics) -> Vec<Token> {
+    let mut lexer = Lexer::new(file, text, 0, diags);
+    lexer.lambda_holes = true;
+    lexer.run();
+    lexer.tokens
+}
+
 /// Lex an expression embedded in an f-string. `base` is the byte offset of `text` in the file,
 /// so token spans point into the file. Layout tokens are never produced, as if inside brackets,
 /// and the stream ends with `Eof` alone.
 pub fn lex_fragment(file: FileId, text: &str, base: usize, diags: &mut Diagnostics) -> Vec<Token> {
+    lex_fragment_in(file, text, base, false, diags)
+}
+
+/// `lex_fragment` for an f-string lexed by `lex_with_lambda_holes` (when `lambda_holes`).
+pub(crate) fn lex_fragment_in(
+    file: FileId,
+    text: &str,
+    base: usize,
+    lambda_holes: bool,
+    diags: &mut Diagnostics,
+) -> Vec<Token> {
     let mut lexer = Lexer::new(file, text, base, diags);
+    lexer.lambda_holes = lambda_holes;
     lexer.depth = 1;
     lexer.at_line_start = false;
     lexer.fragment = true;
@@ -34,6 +56,8 @@ struct Lexer<'a> {
     /// Offset of `text` within the file; non-zero only for f-string fragments.
     base: usize,
     fragment: bool,
+    /// See `lex_with_lambda_holes`.
+    lambda_holes: bool,
     text: &'a str,
     bytes: &'a [u8],
     pos: usize,
@@ -54,6 +78,7 @@ impl<'a> Lexer<'a> {
             file,
             base,
             fragment: false,
+            lambda_holes: false,
             text,
             bytes: text.as_bytes(),
             pos: 0,
@@ -466,6 +491,12 @@ impl<'a> Lexer<'a> {
         let mut spec_start = None;
         // `!r` or `!s` after the expression: where the expression ends, and the letter.
         let mut conversion: Option<(usize, char)> = None;
+        // `{lambda: ...}`: the colons belong to the lambda.
+        let lambda = self.lambda_holes && {
+            let rest = self.text[code_start..].trim_start();
+            rest.strip_prefix("lambda")
+                .is_some_and(|after| !after.starts_with(|c: char| c == '_' || c.is_alphanumeric()))
+        };
         while let Some(b) = self.byte(0) {
             if b == b'\n' && !triple {
                 break;
@@ -505,7 +536,7 @@ impl<'a> Lexer<'a> {
                 b')' | b']' => depth = depth.saturating_sub(1),
                 b'}' if depth == 0 => break,
                 b'}' => depth -= 1,
-                b':' if depth == 0 => {
+                b':' if depth == 0 && !lambda => {
                     spec_start = Some(self.pos + 1);
                 }
                 b'!' if depth == 0 && self.byte(1) != Some(b'=') => {
@@ -557,7 +588,13 @@ impl<'a> Lexer<'a> {
             ));
             return None;
         }
-        Some(FPiece::Code { text, offset: self.base + code_start, spec, conversion: conversion.map(|(_, c)| c) })
+        Some(FPiece::Code {
+            text,
+            offset: self.base + code_start,
+            spec,
+            conversion: conversion.map(|(_, c)| c),
+            lambda_holes: self.lambda_holes,
+        })
     }
 
     fn unterminated(&mut self, open_span: Span) {
@@ -855,15 +892,38 @@ mod tests {
             pieces,
             &[
                 FPiece::Literal("a".into()),
-                FPiece::Code { text: "x + 1".into(), offset: 4, spec: None, conversion: None },
+                FPiece::Code { text: "x + 1".into(), offset: 4, spec: None, conversion: None, lambda_holes: false },
                 FPiece::Literal("b{}".into()),
-                FPiece::Code { text: "y".into(), offset: 16, spec: Some((">5".into(), 18)), conversion: None },
+                FPiece::Code {
+                    text: "y".into(),
+                    offset: 16,
+                    spec: Some((">5".into(), 18)),
+                    conversion: None,
+                    lambda_holes: false
+                },
             ]
         );
         let (_, diags) = kinds("f\"{x\"");
         assert_eq!(diags.sorted()[0].code, codes::UNTERMINATED_STRING);
         let (_, diags) = kinds("f\"{}\"");
         assert_eq!(diags.sorted()[0].code, codes::UNEXPECTED_TOKEN);
+    }
+
+    #[test]
+    fn lambda_holes() {
+        let text = "f\"{lambda e: go(e)}{lambda_x:>3}\"";
+        let mut diags = Diagnostics::default();
+        let tokens = lex_with_lambda_holes(FileId(0), text, &mut diags);
+        assert!(diags.is_empty());
+        let TokenKind::FString(pieces) = &tokens[0].kind else { panic!("expected an f-string") };
+        assert!(
+            matches!(&pieces[0], FPiece::Code { text, spec: None, lambda_holes: true, .. } if text == "lambda e: go(e)")
+        );
+        assert!(matches!(&pieces[1], FPiece::Code { text, spec: Some(_), .. } if text == "lambda_x"));
+        // Without the option, the colon still starts a format spec, as in Python.
+        let tokens = lex(FileId(0), text, &mut diags);
+        let TokenKind::FString(pieces) = &tokens[0].kind else { panic!("expected an f-string") };
+        assert!(matches!(&pieces[0], FPiece::Code { text, spec: Some(_), .. } if text == "lambda e"));
     }
 
     #[test]

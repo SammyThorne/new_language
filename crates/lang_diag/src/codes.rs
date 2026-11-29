@@ -140,8 +140,20 @@ pub const MARKUP_ATTRIBUTE: &str = "F0101";
 pub const UNKNOWN_ELEMENT: &str = "F0200";
 /// A value that cannot be put in markup, or a prop that does not fit.
 pub const BAD_MARKUP_VALUE: &str = "F0300";
+/// A `priv` field of a component set from markup.
+pub const PRIV_PROP: &str = "F0301";
 /// `StaticHtml` would contain something that is not static.
 pub const NOT_STATIC: &str = "F0302";
+/// `render`, or a function it calls, waits.
+pub const RENDER_WAITS: &str = "F0303";
+/// `render`, or a function it calls, writes state.
+pub const RENDER_WRITES: &str = "F0304";
+/// A `bind:` or `ref` target of the wrong type, or not a place that can be set.
+pub const BAD_BINDING: &str = "F0306";
+/// An f-string that looks like markup but is typed `str`.
+pub const MARKUP_AS_STR: &str = "W0901";
+/// A list built from reordered or filtered state, without `key=`.
+pub const UNKEYED_LIST: &str = "W0902";
 
 /// A variable that is assigned but never read.
 pub const UNUSED_VARIABLE: &str = "W0001";
