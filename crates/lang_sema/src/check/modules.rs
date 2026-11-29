@@ -332,6 +332,10 @@ impl<'m> Checker<'_, 'm> {
     /// Whether a type can cross the C boundary in an `@extern` function's signature. `str`
     /// crosses as a pointer and a length; a returned `str?` is `None` when the pointer is null.
     fn ffi_type(&self, ty: Ty, ret: bool) -> bool {
+        // Fang's externs are JavaScript functions, which take and return any value.
+        if self.dialect == super::Dialect::Fang {
+            return true;
+        }
         match self.types.kind(ty) {
             TyKind::Int | TyKind::Float | TyKind::Bool | TyKind::Str | TyKind::Sized(_) | TyKind::Error => true,
             TyKind::None => ret,

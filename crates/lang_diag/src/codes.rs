@@ -1,6 +1,7 @@
 //! Stable diagnostic codes. A code is never reused for a different problem once released.
 //!
-//! E00xx lexical, E01xx syntax, E02xx names, E03xx types, W0xxx warnings.
+//! E00xx lexical, E01xx syntax, E02xx names, E03xx types, W0xxx warnings; F0xxx for the Fang
+//! dialect only.
 
 /// A tab character in the indentation at the start of a line.
 pub const TAB_IN_INDENT: &str = "E0001";
@@ -128,6 +129,19 @@ pub const BAD_SIGN_IN: &str = "E0342";
 /// Form or upload parameters with a JSON body parameter, on a route without a body, or two
 /// `http.Form[T]` parameters.
 pub const FORM_CONFLICT: &str = "E0343";
+
+// Fang dialect only (Fang's decision F10): F01xx syntax, F02xx names, F03xx types and rules.
+
+/// Markup in an f-string is not well formed.
+pub const MARKUP_SYNTAX: &str = "F0100";
+/// An attribute in markup is not well formed.
+pub const MARKUP_ATTRIBUTE: &str = "F0101";
+/// Markup names an element or attribute that HTML does not have.
+pub const UNKNOWN_ELEMENT: &str = "F0200";
+/// A value that cannot be put in markup, or a prop that does not fit.
+pub const BAD_MARKUP_VALUE: &str = "F0300";
+/// `StaticHtml` would contain something that is not static.
+pub const NOT_STATIC: &str = "F0302";
 
 /// A variable that is assigned but never read.
 pub const UNUSED_VARIABLE: &str = "W0001";

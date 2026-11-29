@@ -1,0 +1,57 @@
+# ---- Fang dialect: markup ------------------------------------------------------------------
+#
+# Appended to the prelude when the front end checks Fang (`Dialect::Fang`). An f-string expected
+# as `StaticHtml` or `Html` is markup: the checker turns it into calls of the `__h_` functions
+# below, which Fang's JavaScript runtime implements. (There is no separate `Node` type: programs
+# often define their own `Node`, and a prelude name cannot be redefined.)
+
+trait Html(Display):
+    """Markup, which may update itself once Fang has components with state. A `StaticHtml` is
+    accepted wherever an `Html` is. Printing it gives its HTML."""
+    pass
+
+struct StaticHtml:
+    """Markup that never changes: it can be rendered to text on any server, and needs no
+    JavaScript."""
+    priv __tree: int
+
+impl Display for StaticHtml:
+    def to_str(self) -> str:
+        return __h_render(self)
+
+impl Html for StaticHtml:
+    pass
+
+@extern("lrt_unsafe_html")
+def unsafe_html(html: str) -> StaticHtml
+
+@extern("lrt_h_render")
+def __h_render(html: StaticHtml) -> str
+
+@extern("lrt_h_el")
+def __h_el(tag: str, attrs: list[str?], children: list[Html]) -> StaticHtml
+
+@extern("lrt_h_text")
+def __h_text(text: str) -> StaticHtml
+
+@extern("lrt_h_frag")
+def __h_frag(children: list[Html]) -> StaticHtml
+
+@extern("lrt_h_url")
+def __h_url(url: str) -> str
+
+def __h_node(node: Html) -> Html:
+    return node
+
+def __h_some[T](value: T?) -> list[T]:
+    match value:
+        case Some(v):
+            return [v]
+        case None:
+            return []
+
+def __h_static(markup: StaticHtml) -> StaticHtml:
+    return markup
+
+def __h_html(markup: Html) -> Html:
+    return markup

@@ -6,6 +6,7 @@
 
 pub mod ast;
 mod lexer;
+pub mod markup;
 mod parser;
 pub mod token;
 

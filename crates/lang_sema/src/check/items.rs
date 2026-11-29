@@ -220,6 +220,9 @@ impl<'m> Checker<'_, 'm> {
             Some((Global::Struct(id), _)) => Some(*id),
             other => panic!("the prelude must define ParseError, found {other:?}"),
         };
+        if self.dialect == super::Dialect::Fang {
+            self.find_markup_types();
+        }
     }
 
     /// Resolve the types in trait signatures, struct fields and enum variants.

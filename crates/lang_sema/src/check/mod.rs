@@ -27,6 +27,7 @@ mod generics;
 mod http;
 mod items;
 mod json;
+mod markup;
 mod modules;
 mod openapi;
 mod patterns;
@@ -43,6 +44,21 @@ pub use completion::{Completions, Member, MemberKind};
 
 /// The prelude's source, compiled with every program.
 pub const PRELUDE: &str = include_str!("../prelude.lang");
+
+/// More prelude for the Fang dialect: the markup types (Fang's docs/spec, "Html, StaticHtml and
+/// Node"), appended to [`PRELUDE`].
+pub const FANG_PRELUDE: &str = include_str!("../prelude_fang.lang");
+
+/// Which language the front end checks. Viper by default; Fang, the frontend language that
+/// shares Viper's syntax and types (github.com/SammyThorne/Fang), adds markup f-strings and the
+/// types they make, and allows `@extern` functions to take and return any type, since its
+/// externs are JavaScript functions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dialect {
+    #[default]
+    Viper,
+    Fang,
+}
 
 /// The file name the prelude has in diagnostics.
 pub const PRELUDE_NAME: &str = "<prelude>";
@@ -167,7 +183,18 @@ pub fn check_program(
     diags: &mut Diagnostics,
     entry: &str,
 ) -> Option<hir::Program> {
-    run(inputs, sources, diags, entry, false).0
+    run(inputs, sources, diags, entry, false, Dialect::Viper).0
+}
+
+/// [`check_program`] for a dialect.
+pub fn check_program_in(
+    inputs: &[ModuleInput],
+    sources: &mut SourceMap,
+    diags: &mut Diagnostics,
+    entry: &str,
+    dialect: Dialect,
+) -> Option<hir::Program> {
+    run(inputs, sources, diags, entry, false, dialect).0
 }
 
 /// Check a program for the language server: report diagnostics, and return the types and
@@ -177,7 +204,7 @@ pub fn analyze(
     sources: &mut SourceMap,
     diags: &mut Diagnostics,
 ) -> (Vec<IndexEntry>, completion::Completions) {
-    let (_, index, completions) = run(inputs, sources, diags, "main", true);
+    let (_, index, completions) = run(inputs, sources, diags, "main", true, Dialect::Viper);
     (index, completions.unwrap_or_default())
 }
 
@@ -187,15 +214,21 @@ fn run(
     diags: &mut Diagnostics,
     entry: &str,
     indexed: bool,
+    dialect: Dialect,
 ) -> (Option<hir::Program>, Vec<IndexEntry>, Option<completion::Completions>) {
-    let prelude_file = sources.add(PRELUDE_NAME, PRELUDE);
+    let prelude_text = match dialect {
+        Dialect::Viper => PRELUDE.to_string(),
+        Dialect::Fang => format!("{PRELUDE}\n{FANG_PRELUDE}"),
+    };
+    let prelude_file = sources.add(PRELUDE_NAME, prelude_text.clone());
     let mut prelude_diags = Diagnostics::default();
-    let tokens = lang_syntax::lex(prelude_file, PRELUDE, &mut prelude_diags);
+    let tokens = lang_syntax::lex(prelude_file, &prelude_text, &mut prelude_diags);
     let prelude = lang_syntax::parse(&tokens, &mut prelude_diags);
     assert!(!prelude_diags.has_errors(), "the prelude does not parse");
 
     let errors_before = diags.error_count();
     let mut checker = Checker::new(diags, prelude_file, sources);
+    checker.dialect = dialect;
     if indexed {
         checker.index = Some(Vec::new());
     }
@@ -541,6 +574,10 @@ struct Checker<'a, 'm> {
     function_routes: HashMap<FuncId, http::Route>,
     /// A counter for names of generated code.
     generated: usize,
+    /// Which language is checked.
+    dialect: Dialect,
+    /// The Fang dialect's markup types, found in its prelude.
+    markup: Option<markup::MarkupTypes>,
     /// The files of generated source.
     generated_files: Vec<FileId>,
     /// Whether the program asks for its API documentation, so `mount` generates it (docs/12).
@@ -795,6 +832,8 @@ impl<'a, 'm> Checker<'a, 'm> {
             routes: HashMap::new(),
             function_routes: HashMap::new(),
             generated: 0,
+            dialect: Dialect::Viper,
+            markup: None,
             generated_files: Vec::new(),
             uses_docs: false,
             openapi_names: HashMap::new(),

@@ -1119,6 +1119,96 @@ error[E0343]: `note` reads the request body as JSON, but `form` reads it as a fo
 
 **What to do.** Decide how clients send the data: as JSON (one body parameter) or as a form (one `http.Form[T]` and any number of `http.Upload` parameters). To accept both, take an `http.Request` and call `req.json()` or `req.form()` depending on its `Content-Type`. A form sent with `GET` puts its fields in the query string: take them as query parameters.
 
+## Fang dialect errors
+
+These codes are reported only when the front end checks Fang (`Dialect::Fang`), the frontend language that shares Viper's syntax and types. The examples come from Fang's `tests/ui`.
+
+### F0100: markup syntax
+
+Markup in an f-string that Fang reads as HTML is not well formed: an element that is not closed, an end tag that closes the wrong element, or a `<` in text.
+
+From Fang's `tests/ui/markup_syntax.fg`:
+
+```text
+error[F0100]: `</div>` closes `<span>`; close `<span>` first
+ --> tests/ui/markup_syntax.fg:2:12
+  |
+2 |     return f"<div><span></div>"
+  |            ^^^^^^^^^^^^^^^^^^^^ in this markup
+```
+
+**What to do.** Close every element, either with its end tag or with `/>` (`<br />`). Fang's markup is strict: HTML's optional end tags are not used. Write a `<` in text as `&lt;`.
+
+### F0101: markup attribute
+
+An attribute in markup is not well formed: an unquoted value, a value in braces inside quotes, or an attribute given twice.
+
+From Fang's `tests/ui/markup_attribute.fg`:
+
+```text
+error[F0101]: a value inside quotes in `href="..."`: put the whole value in braces, `href={...}`, using an f-string for mixed text
+ --> tests/ui/markup_attribute.fg:2:12
+  |
+2 |     return f"<a href=\"/u/{id}\">x</a>"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ in this markup
+```
+
+**What to do.** Write a value as quoted text, `class="price"`, or as one whole value in braces, `href={url}`. For text mixed with values, build it with an f-string: `href={f"/u/{id}"}`.
+
+### F0200: unknown element
+
+Markup names an element that HTML (or SVG) does not have.
+
+From Fang's `tests/ui/markup_unknown_element.fg`:
+
+```text
+error[F0200]: unknown element `<blink>`
+ --> tests/ui/markup_unknown_element.fg:2:12
+  |
+2 |     return f"<blink>old</blink>"
+  |            ^^^^^^^^^^^^^^^^^^^^^ not an HTML element
+  |
+  = help: custom elements have a `-` in their name; components start with a capital letter
+```
+
+**What to do.** Use an HTML element, a custom element (its name has a `-`, such as `my-widget`), or a component (its name starts with a capital letter, such as `<Card>`).
+
+### F0300: value not allowed in markup
+
+A value in markup that is neither text nor markup: for example a function, or a struct without `Display`.
+
+From Fang's `tests/ui/markup_value.fg`:
+
+```text
+error[F0300]: a `def()` cannot be put in markup
+ --> tests/ui/markup_value.fg:2:18
+  |
+2 |     return f"<p>{main}</p>"
+  |                  ^^^^ not text or markup
+  |
+  = help: markup takes text (anything with `Display`), `StaticHtml`, `Html`, or a list or option of those
+```
+
+**What to do.** Put in text (anything with `Display`), a `StaticHtml` or `Html`, or a list or option of those. Call a function rather than putting the function itself.
+
+### F0302: not static
+
+A function returning `StaticHtml` would contain something that may change: an event handler or binding, or a value or component of type `Html`.
+
+From Fang's `tests/ui/markup_static_contains_html.fg`:
+
+```text
+error[F0302]: `StaticHtml` cannot contain `<Live>`, which gives `Html`
+ --> tests/ui/markup_static_contains_html.fg:5:12
+  |
+5 |     return f"<div><Live /></div>"
+  |            ^^^^^^^^^^^^^^^^^^^^^^ not static
+  |
+  = help: change the return type to `Html`
+```
+
+**What to do.** Return `Html` instead of `StaticHtml`. `StaticHtml` is the type for markup that can be rendered on a server and needs no JavaScript, so it holds only text and other `StaticHtml`.
+
 ## Warnings
 
 ### W0001: unused variable

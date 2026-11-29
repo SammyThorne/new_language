@@ -202,7 +202,11 @@ impl Checker<'_, '_> {
             ast::ExprKind::Str(value) => mk(K::Str(value.clone()), Ty::STR, span),
             ast::ExprKind::Bool(value) => mk(K::Bool(*value), Ty::BOOL, span),
             ast::ExprKind::None => mk(K::None, Ty::NONE, span),
-            ast::ExprKind::FString(parts) => self.fstring(cx, parts, span),
+            ast::ExprKind::FString(parts) => match expected.filter(|&ty| self.is_markup_type(ty)) {
+                // Fang: an f-string expected as markup is markup.
+                Some(ty) => self.markup_fstring(cx, parts, span, ty),
+                None => self.fstring(cx, parts, span),
+            },
             ast::ExprKind::Name(name) => self.name_value(cx, name, span, expected),
             ast::ExprKind::Call { callee, args } => self.call(cx, callee, args, span, expected),
             ast::ExprKind::Attr { object, name } => self.attr(cx, object, name, expected),

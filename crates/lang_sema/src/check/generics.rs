@@ -979,7 +979,7 @@ impl<'m> Checker<'_, 'm> {
     }
 
     /// Check arguments without reporting anything, to learn their types.
-    fn speculate<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> R {
+    pub(super) fn speculate<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> R {
         let saved = self.diags.speculative;
         self.diags.speculative = true;
         let result = body(self);
