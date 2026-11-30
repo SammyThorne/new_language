@@ -1122,6 +1122,8 @@ error[E0343]: `note` reads the request body as JSON, but `form` reads it as a fo
 
 ## Fang dialect errors
 
+These codes and `W09xx` warnings are tested by Fang’s UI fixtures against the shared code registry. Native UI fixtures cover the other codes. Both dialects share this error reference.
+
 These codes are reported only when the front end checks Fang (`Dialect::Fang`), the frontend language that shares Viper's syntax and types. The examples come from Fang's `tests/ui`.
 
 ### F0100: markup syntax

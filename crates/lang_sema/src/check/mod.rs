@@ -50,16 +50,7 @@ pub const PRELUDE: &str = include_str!("../prelude.lang");
 /// Node"), appended to [`PRELUDE`].
 pub const FANG_PRELUDE: &str = include_str!("../prelude_fang.lang");
 
-/// Which language the front end checks. Viper by default; Fang, the frontend language that
-/// shares Viper's syntax and types (github.com/SammyThorne/Fang), adds markup f-strings and the
-/// types they make, and allows `@extern` functions to take and return any type, since its
-/// externs are JavaScript functions.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Dialect {
-    #[default]
-    Viper,
-    Fang,
-}
+pub use lang_names::Dialect;
 
 /// The file name the prelude has in diagnostics.
 pub const PRELUDE_NAME: &str = "<prelude>";
@@ -184,7 +175,7 @@ pub fn check_program(
     diags: &mut Diagnostics,
     entry: &str,
 ) -> Option<hir::Program> {
-    run(inputs, sources, diags, entry, false, Dialect::Viper).0
+    run(inputs, sources, diags, entry, false, Dialect::default()).0
 }
 
 /// [`check_program`] for a dialect.
@@ -205,7 +196,7 @@ pub fn analyze(
     sources: &mut SourceMap,
     diags: &mut Diagnostics,
 ) -> (Vec<IndexEntry>, completion::Completions) {
-    let (_, index, completions) = run(inputs, sources, diags, "main", true, Dialect::Viper);
+    let (_, index, completions) = run(inputs, sources, diags, "main", true, Dialect::default());
     (index, completions.unwrap_or_default())
 }
 
@@ -217,10 +208,8 @@ fn run(
     indexed: bool,
     dialect: Dialect,
 ) -> (Option<hir::Program>, Vec<IndexEntry>, Option<completion::Completions>) {
-    let prelude_text = match dialect {
-        Dialect::Viper => PRELUDE.to_string(),
-        Dialect::Fang => format!("{PRELUDE}\n{FANG_PRELUDE}"),
-    };
+    let prelude_text =
+        if dialect == Dialect::Fang { format!("{PRELUDE}\n{FANG_PRELUDE}") } else { PRELUDE.to_string() };
     let prelude_file = sources.add(PRELUDE_NAME, prelude_text.clone());
     let mut prelude_diags = Diagnostics::default();
     let tokens = lang_syntax::lex(prelude_file, &prelude_text, &mut prelude_diags);
@@ -230,9 +219,8 @@ fn run(
     let errors_before = diags.error_count();
     // Fang's `@component` structs become ordinary structs and impls before checking.
     let mut generated: Vec<(usize, lang_diag::FileId)> = Vec::new();
-    let desugared: Vec<ast::Module> = match dialect {
-        Dialect::Viper => Vec::new(),
-        Dialect::Fang => inputs
+    let desugared: Vec<ast::Module> = if dialect == Dialect::Fang {
+        inputs
             .iter()
             .enumerate()
             .map(|(i, m)| {
@@ -242,7 +230,9 @@ fn run(
                 }
                 module
             })
-            .collect(),
+            .collect()
+    } else {
+        Vec::new()
     };
     let mut checker = Checker::new(diags, prelude_file, sources);
     checker.dialect = dialect;
@@ -853,7 +843,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             routes: HashMap::new(),
             function_routes: HashMap::new(),
             generated: 0,
-            dialect: Dialect::Viper,
+            dialect: Dialect::default(),
             markup: None,
             generated_files: Vec::new(),
             uses_docs: false,

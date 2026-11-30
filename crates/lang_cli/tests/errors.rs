@@ -40,8 +40,8 @@ fn every_code_has_a_section() {
     assert!(unknown.is_empty(), "docs/errors.md has sections for codes that do not exist: {unknown:?}");
 }
 
-/// Every code is produced by some test program in `tests/ui`, so that each section's example
-/// is a real message.
+/// Native UI fixtures exercise the shared/native codes; the browser compiler runs
+/// its own UI fixtures against the same FANG_ONLY registry.
 #[test]
 fn every_code_has_an_example() {
     let mut seen = BTreeSet::new();
@@ -55,6 +55,11 @@ fn every_code_has_an_example() {
             }
         }
     }
-    let missing: Vec<_> = declared_codes().difference(&seen).cloned().collect();
+    let declared = declared_codes();
+    let browser: BTreeSet<_> = lang_diag::codes::FANG_ONLY.iter().map(|c| c.to_string()).collect();
+    let reserved = declared.iter().filter(|c| c.starts_with('F') || c.starts_with("W09")).cloned().collect();
+    assert_eq!(browser, reserved, "each dialect-only code must be registered");
+    assert!(seen.is_disjoint(&browser), "native fixtures must not report dialect-only errors");
+    let missing: Vec<_> = declared.difference(&browser).filter(|c| !seen.contains(*c)).collect();
     assert!(missing.is_empty(), "no test in tests/ui gives {missing:?}");
 }

@@ -155,6 +155,22 @@ pub const MARKUP_AS_STR: &str = "W0901";
 /// A list built from reordered or filtered state, without `key=`.
 pub const UNKEYED_LIST: &str = "W0902";
 
+/// Codes exercised by the browser compiler's UI suite, not by native programs.
+/// The native suite verifies this list against the reserved F and W09 ranges.
+pub const FANG_ONLY: &[&str] = &[
+    MARKUP_SYNTAX,
+    MARKUP_ATTRIBUTE,
+    UNKNOWN_ELEMENT,
+    BAD_MARKUP_VALUE,
+    PRIV_PROP,
+    NOT_STATIC,
+    RENDER_WAITS,
+    RENDER_WRITES,
+    BAD_BINDING,
+    MARKUP_AS_STR,
+    UNKEYED_LIST,
+];
+
 /// A variable that is assigned but never read.
 pub const UNUSED_VARIABLE: &str = "W0001";
 /// Statements after a `return`.

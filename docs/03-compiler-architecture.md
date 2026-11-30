@@ -55,7 +55,7 @@ After the first public release a rename also means keeping the old extension wor
 
 ## Dialects
 
-The front end also checks Fang, a frontend language that shares Viper's syntax, types and these crates, and compiles to JavaScript (github.com/SammyThorne/Fang). `lang_sema::check_program_in` takes a `Dialect`; every other entry point, and the `viper` command, checks `Dialect::Viper`, which behaves exactly as before.
+The front end also checks Fang, a frontend language that shares Viper's syntax, types and these crates, and compiles to JavaScript (github.com/SammyThorne/Fang). `lang_sema::check_program_in` takes a `Dialect`; every other entry point, and the `viper` command, checks `Dialect::Viper`, which behaves exactly as before. The enum is defined in `lang_names` and re-exported as `lang_sema::Dialect`, so callers can select the dialect without changing the native default.
 
 `Dialect::Fang` changes three things:
 

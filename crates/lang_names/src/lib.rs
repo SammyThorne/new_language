@@ -7,6 +7,17 @@
 //! No other Rust source file may spell the name or the file extension; the test at the bottom
 //! of this file enforces that.
 
+/// Which language the front end checks. Viper by default; Fang, the frontend language that
+/// shares Viper's syntax and types (github.com/SammyThorne/Fang), adds markup f-strings and the
+/// types they make, and allows `@extern` functions to take and return any type, since its
+/// externs are JavaScript functions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dialect {
+    #[default]
+    Viper,
+    Fang,
+}
+
 /// The language's display name, used in prose such as `--help` output.
 pub const LANGUAGE_NAME: &str = "Viper";
 
