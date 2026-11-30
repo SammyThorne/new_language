@@ -898,8 +898,18 @@ impl Lower<'_> {
             }
             "checked" => (ty != Ty::BOOL || tag != "input")
                 .then(|| format!("`bind:checked` needs a `bool` field on a checkbox, found `{shown}` on `<{tag}>`")),
-            "group" => (ty != Ty::STR || tag != "input")
-                .then(|| format!("`bind:group` needs a `str` field on radio buttons, found `{shown}` on `<{tag}>`")),
+            "group" => {
+                // A `str`, or an enum whose variants have no fields: each radio's `value` names one.
+                let unit_enum = match checker.types.kind(ty) {
+                    TyKind::Enum(id) => checker.enums[id.0].variants.iter().all(|v| v.fields.is_empty()),
+                    _ => false,
+                };
+                ((ty != Ty::STR && !unit_enum) || tag != "input").then(|| {
+                    format!(
+                        "`bind:group` needs a `str` field, or an enum without fields, on radio buttons, found `{shown}` on `<{tag}>`"
+                    )
+                })
+            }
             "files" => {
                 let fits = match checker.types.kind(ty) {
                     TyKind::List(elem) => short_name(&checker.display(*elem)) == "File",

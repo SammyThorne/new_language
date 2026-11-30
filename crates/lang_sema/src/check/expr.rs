@@ -962,6 +962,11 @@ impl Checker<'_, '_> {
             _ => match expected_result {
                 Some((ty, (_, err))) => {
                     let value = self.expr(cx, &arg.value, Some(err));
+                    // Fang: `Err("message")` where the error is an `Error`.
+                    let value = match self.text_error(value, err) {
+                        Ok(error) => return mk(K::Err(Box::new(error)), ty, span),
+                        Err(value) => value,
+                    };
                     let Some(conversion) = self.conversion(value.ty, err) else {
                         let (found, want) = (self.display(value.ty), self.display(err));
                         let mut diagnostic = Diagnostic::error(
@@ -2681,6 +2686,21 @@ impl Checker<'_, '_> {
         let then = self.coerce(then, ty, None);
         let otherwise = self.coerce(otherwise, ty, None);
         mk(K::IfElse { cond: Box::new(cond), then: Box::new(then), otherwise: Box::new(otherwise) }, ty, span)
+    }
+
+    /// Fang: a `str` given to `Err` where the error type is `Error` becomes the prelude's
+    /// `__text_error(message)`. `Err` gives the value back otherwise.
+    fn text_error(&mut self, value: hir::Expr, err: Ty) -> Result<hir::Expr, hir::Expr> {
+        if self.dialect != super::Dialect::Fang
+            || value.ty != Ty::STR
+            || self.types.kind(err) != &TyKind::Dyn(self.builtin().error)
+        {
+            return Err(value);
+        }
+        let Some((Global::Function(func), _)) = self.globals.get("__text_error") else { return Err(value) };
+        let func = *func;
+        let span = value.span;
+        Ok(mk(K::Call { func, args: vec![value] }, err, span))
     }
 
     pub(super) fn coercible(&self, from: Ty, to: Ty) -> bool {

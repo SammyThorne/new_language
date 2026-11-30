@@ -43,6 +43,17 @@ trait Component(Html):
         """The names of the fields a parent sets (all but the `priv` ones)."""
         return []
 
+struct __TextError:
+    """The error `Err("message")` makes: Fang lets a `str` stand for an `Error`."""
+    text: str
+
+impl Error for __TextError:
+    def message(self) -> str:
+        return self.text
+
+def __text_error(message: str) -> Error:
+    return __TextError(message)
+
 struct PanicInfo:
     """What an `ErrorBoundary`'s fallback is told about a panic."""
     message: str
