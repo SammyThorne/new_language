@@ -27,6 +27,8 @@ pub(super) struct MarkupTypes {
     html: Ty,
     html_trait: TraitId,
     component_trait: TraitId,
+    /// `__h_text`, which makes a text node of a `str`.
+    text: hir::FuncId,
 }
 
 /// The element, attribute and event tables (`html_data.txt`, Fang task P2.2).
@@ -177,7 +179,30 @@ impl Checker<'_, '_> {
         let html_trait = trait_named(self, "Html");
         let component_trait = trait_named(self, "Component");
         let html = self.types.dyn_(html_trait);
-        self.markup = Some(MarkupTypes { static_html, html, html_trait, component_trait });
+        let text = match self.globals.get("__h_text") {
+            Some((Global::Function(id), _)) => *id,
+            other => panic!("the Fang prelude must define __h_text, found {other:?}"),
+        };
+        self.markup = Some(MarkupTypes { static_html, html, html_trait, component_trait, text });
+    }
+
+    /// A `str` used as `Html` or `StaticHtml` is a text node, as it is in a markup hole:
+    /// `Li(children=[text])`. `Err` gives the value back for any other type.
+    pub(super) fn text_node(&mut self, value: hir::Expr, expected: Ty) -> Result<hir::Expr, hir::Expr> {
+        let Some(m) = self.markup else { return Err(value) };
+        if value.ty != Ty::STR || !self.is_markup_type(expected) {
+            return Err(value);
+        }
+        let span = value.span;
+        let node = hir::Expr {
+            kind: hir::ExprKind::Call { func: m.text, args: vec![value] },
+            ty: m.static_html,
+            span,
+        };
+        Ok(match self.conversion(m.static_html, expected) {
+            Some(conversion) => self.convert(node, conversion, expected),
+            None => node,
+        })
     }
 
     /// Whether an f-string expected as `ty` is markup.

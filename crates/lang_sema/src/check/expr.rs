@@ -46,6 +46,10 @@ impl Checker<'_, '_> {
             Ok(converted) => return converted,
             Err(value) => value,
         };
+        let value = match self.text_node(value, expected) {
+            Ok(converted) => return converted,
+            Err(value) => value,
+        };
         if let Some(inner) = self.types.option_inner(expected) {
             if matches!(value.kind, K::None) && value.ty == Ty::NONE {
                 return hir::Expr { ty: expected, ..value };
@@ -2682,7 +2686,9 @@ impl Checker<'_, '_> {
     pub(super) fn coercible(&self, from: Ty, to: Ty) -> bool {
         // Fang: a branch may also become a trait object, as in `x: Html? = f"<p>..</p>" if c else None`.
         let fits = |from: Ty, to: Ty| {
-            self.types.fits(from, to) || (self.dialect == super::Dialect::Fang && self.conversion(from, to).is_some())
+            self.types.fits(from, to)
+                || (self.dialect == super::Dialect::Fang
+                    && (self.conversion(from, to).is_some() || (from == Ty::STR && self.is_markup_type(to))))
         };
         fits(from, to) || self.types.option_inner(to).is_some_and(|inner| from == Ty::NONE || fits(from, inner))
     }
