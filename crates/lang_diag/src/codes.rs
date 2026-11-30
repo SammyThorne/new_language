@@ -152,8 +152,12 @@ pub const NOT_STATIC: &str = "F0302";
 pub const RENDER_WAITS: &str = "F0303";
 /// `render`, or a function it calls, writes state.
 pub const RENDER_WRITES: &str = "F0304";
+/// Browser code imports a standard library module that only servers have.
+pub const SERVER_ONLY: &str = "F0305";
 /// A `bind:` or `ref` target of the wrong type, or not a place that can be set.
 pub const BAD_BINDING: &str = "F0306";
+/// An `@extern` declaration of a JavaScript function or class that is not valid.
+pub const BAD_JS_EXTERN: &str = "F0307";
 /// An f-string that looks like markup but is typed `str`.
 pub const MARKUP_AS_STR: &str = "W0901";
 /// A list built from reordered or filtered state, without `key=`.
@@ -174,7 +178,9 @@ pub const FANG_ONLY: &[&str] = &[
     NOT_STATIC,
     RENDER_WAITS,
     RENDER_WRITES,
+    SERVER_ONLY,
     BAD_BINDING,
+    BAD_JS_EXTERN,
     MARKUP_AS_STR,
     UNKEYED_LIST,
     DEAD_LINK,

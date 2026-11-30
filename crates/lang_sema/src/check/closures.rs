@@ -288,6 +288,7 @@ impl Checker<'_, '_> {
                 generic,
                 closure: true,
                 extern_symbol: None,
+                extern_js: None,
                 span: Some(span),
             },
         ));

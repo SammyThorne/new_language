@@ -275,6 +275,21 @@ impl<'m> Checker<'_, 'm> {
     /// one without a default, or one the arguments give.
     pub(super) fn check_constructible(&mut self, id: crate::types::StructId, args: &[ast::Arg], span: Span) -> bool {
         let info = &self.structs[id.0];
+        if info.extern_js.is_some() {
+            let name = info.name.clone();
+            self.error(
+                Diagnostic::error(
+                    codes::BAD_JS_EXTERN,
+                    format!("only JavaScript makes values of the `@extern` struct `{name}`"),
+                    span,
+                    "cannot be created here",
+                )
+                .with_help(format!(
+                    "declare its constructor: `@extern(module=\"...\", name=\"...\", new=True)` on a `def` that returns `{name}`"
+                )),
+            );
+            return false;
+        }
         if self.module_of(info.span) == self.current_module {
             return true;
         }
@@ -412,11 +427,19 @@ impl<'m> Checker<'_, 'm> {
         ok.then_some(symbol)
     }
 
-    pub(super) fn extern_function(&mut self, signature: &Signature, symbol: String) -> hir::Function {
-        let locals: Vec<hir::Local> = signature
-            .params
-            .iter()
-            .map(|p: &ParamSig| hir::Local { name: p.name.clone(), ty: p.ty, boxed: false, capture: None })
+    pub(super) fn extern_function(
+        &mut self,
+        signature: &Signature,
+        extern_symbol: Option<String>,
+        extern_js: Option<hir::JsExtern>,
+    ) -> hir::Function {
+        // Only a JavaScript method has a receiver.
+        let receiver = signature.receiver.map(|(ty, _)| ("self".to_string(), ty));
+        let params = signature.params.iter().map(|p: &ParamSig| (p.name.clone(), p.ty));
+        let locals: Vec<hir::Local> = receiver
+            .into_iter()
+            .chain(params)
+            .map(|(name, ty)| hir::Local { name, ty, boxed: false, capture: None })
             .collect();
         hir::Function {
             name: signature.name.clone(),
@@ -426,7 +449,8 @@ impl<'m> Checker<'_, 'm> {
             body: Vec::new(),
             generic: false,
             closure: false,
-            extern_symbol: Some(symbol),
+            extern_symbol,
+            extern_js,
             span: None,
         }
     }

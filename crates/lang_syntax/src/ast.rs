@@ -124,6 +124,8 @@ pub struct StructDecl {
     pub name: Ident,
     pub generics: Vec<GenericParam>,
     pub fields: Vec<FieldDecl>,
+    /// The methods of an `@extern` struct, which the Fang dialect has (see `parse_with_css`).
+    pub methods: Vec<Function>,
 }
 
 #[derive(Debug, Clone)]

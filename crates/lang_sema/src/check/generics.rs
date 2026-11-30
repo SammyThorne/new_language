@@ -316,7 +316,17 @@ impl<'m> Checker<'_, 'm> {
             && function.annotations.len() == 1
             && function.annotations[0].name.name == "extern"
             && self.generic_extern_symbol(function).is_some();
-        if !function.annotations.is_empty() && !fang_extern {
+        let js = function.annotations.iter().find(|a| a.name.name == "extern" && super::extern_js::is_js(a));
+        if self.dialect == super::Dialect::Fang
+            && let Some(annotation) = js
+        {
+            self.error(Diagnostic::error(
+                codes::BAD_JS_EXTERN,
+                "an `@extern` function cannot be generic",
+                annotation.span,
+                "declare one function for each type",
+            ));
+        } else if !function.annotations.is_empty() && !fang_extern {
             let span = function.annotations[0].span;
             self.error(Diagnostic::error(
                 codes::BAD_ANNOTATION,
@@ -375,7 +385,7 @@ impl<'m> Checker<'_, 'm> {
         let id = FuncId(self.signatures.len());
         self.signatures.push(signature);
         let extern_symbol = if self.dialect == super::Dialect::Fang { self.generic_extern_symbol(ast) } else { None };
-        self.bodies.push(Some(Body { ast, self_ty: target, bindings, mode, extern_symbol }));
+        self.bodies.push(Some(Body { ast, self_ty: target, bindings, mode, extern_symbol, extern_js: None }));
         self.generic_fns[index].instances.insert(args, id);
         id
     }
@@ -483,6 +493,7 @@ impl<'m> Checker<'_, 'm> {
                     frozen,
                     generic,
                     json_strict: false,
+                    extern_js: None,
                 });
                 self.generic_types[index].instances.insert(args.clone(), ty);
                 self.instance_of.insert(ty, (index, args.clone()));

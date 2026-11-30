@@ -398,3 +398,73 @@ fn the_default_dialect_has_no_routes_on_structs_and_no_css() {
         assert_eq!(diags.sorted().iter().map(|d| d.code).collect::<Vec<_>>(), [codes::UNEXPECTED_TOKEN], "{text}");
     }
 }
+
+// ---- Fang dialect: `@extern(module=...)` ------------------------------------------------------
+
+const CHART: &str = "@extern(module=\"chart.js\", name=\"Chart\")\nstruct Chart:\n    def resize_to(self, w: int)\n    @extern(name=\"toISOString\")\n    pub def iso(self) -> str\n\nimpl Chart:\n    def twice(self):\n        self.resize_to(2)\n\n";
+const MAIN: &str = "\ndef main():\n    pass\n";
+
+#[test]
+fn js_externs_are_listed_with_what_they_stand_for() {
+    let source = format!(
+        "{CHART}struct Options:\n    n: int = 1\n    next: Options? = None\n    done: (def(str) -> bool)? = None\n\n\
+         @extern(module=\"chart.js\", name=\"Chart\", new=True)\ndef chart(o: Options) -> Result[Chart]\n{MAIN}"
+    );
+    let (program, found) = fang(&source);
+    assert!(found.iter().all(|f| f.0.starts_with('W')), "{found:?}");
+    let program = program.unwrap();
+    let js = |name: &str| program.functions.iter().find(|f| f.name == name).unwrap().extern_js.clone().unwrap();
+    let of = |module: &str, name: &str, new| hir::JsExtern { module: module.into(), name: name.into(), new };
+    assert_eq!(js("chart"), of("chart.js", "Chart", true));
+    assert_eq!(js("Chart.resize_to"), of("", "resizeTo", false));
+    assert_eq!(js("Chart.iso"), of("", "toISOString", false));
+    let params = |name: &str| program.functions.iter().find(|f| f.name == name).unwrap().params.len();
+    assert_eq!((params("chart"), params("Chart.resize_to")), (1, 2));
+    let chart = program.structs.iter().find(|s| s.name == "Chart").unwrap();
+    assert_eq!(chart.extern_js, Some(of("chart.js", "Chart", false)));
+    assert!(program.functions.iter().any(|f| f.name == "Chart.twice" && f.extern_js.is_none()));
+}
+
+#[test]
+fn js_extern_errors() {
+    const AT: &str = "@extern(module=\"m\", name=\"f\")\n";
+    for text in [
+        "@extern(module=\"m\")\ndef f()\n".to_string(),
+        "@extern(module=\"m\", name=\"a b\")\ndef f()\n".to_string(),
+        "@extern(module=\"m\", name=\"f\", new=1)\ndef f()\n".to_string(),
+        "@extern(module=\"m\", name=\"f\", new=True)\ndef f() -> int\n".to_string(),
+        format!("{AT}def f():\n    pass\n"),
+        format!("{AT}def f[T](x: T)\n"),
+        format!("{AT}def f(x: set[str])\n"),
+        format!("{AT}def f(x: dict[int, str])\n"),
+        format!("{AT}def f() -> Result[int, str]\n"),
+        format!("{AT}def f(x: Channel[int])\n"),
+        format!("{AT}struct S:\n    n: int\n"),
+        format!("{AT}struct S[T]:\n    pass\n"),
+        format!("{AT}@frozen\nstruct S:\n    pass\n"),
+        format!("{AT}struct S:\n    def f(self):\n        pass\n"),
+        format!("{AT}struct S:\n    def f()\n"),
+        format!("{AT}struct S:\n    def f(self, x: Mutex[int])\n"),
+        format!("{AT}struct S:\n    @extern(module=\"m\")\n    def f(self)\n"),
+        "@extern(\"f\")\nstruct S:\n    pass\n".to_string(),
+        format!("{AT}struct S:\n    pass\n\ndef make() -> S:\n    return S()\n"),
+    ] {
+        let (_, found) = fang(&format!("{text}{MAIN}"));
+        let found: Vec<_> = found.into_iter().filter(|f| !f.0.starts_with('W')).collect();
+        assert_eq!(found.iter().map(|f| f.0).collect::<Vec<_>>(), [codes::BAD_JS_EXTERN], "{text}: {found:?}");
+    }
+}
+
+#[test]
+fn the_default_dialect_has_no_js_externs() {
+    let text = "@extern(module=\"m\", name=\"f\")\n";
+    assert_eq!(errors(&format!("{text}def f()\n{MAIN}")), [codes::BAD_ANNOTATION]);
+    assert_eq!(errors(&format!("{text}struct S:\n    n: int\n{MAIN}")), [codes::BAD_ANNOTATION]);
+    let mut sources = SourceMap::default();
+    let text = format!("{text}struct S:\n    def f(self)\n{MAIN}");
+    let file = sources.add("test.src", text.clone());
+    let mut diags = Diagnostics::default();
+    let tokens = lang_syntax::lex(file, &text, &mut diags);
+    lang_syntax::parse(&tokens, &mut diags);
+    assert_eq!(diags.sorted().iter().map(|d| d.code).collect::<Vec<_>>(), [codes::UNEXPECTED_TOKEN]);
+}

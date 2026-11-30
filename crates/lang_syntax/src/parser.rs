@@ -16,7 +16,8 @@ pub fn parse(tokens: &[Token], diags: &mut Diagnostics) -> Module {
     parser.module()
 }
 
-/// Parse a file of the Fang dialect: as `parse`, except that `import "./x.css"` is allowed.
+/// Parse a file of the Fang dialect: as `parse`, except that `import "./x.css"` is allowed, and
+/// methods inside `@extern` structs.
 pub fn parse_with_css(tokens: &[Token], diags: &mut Diagnostics) -> Module {
     assert!(matches!(tokens.last(), Some(Token { kind: TokenKind::Eof, .. })), "token stream must end with Eof");
     let mut parser = Parser { tokens, pos: 0, line_start: 0, css: true, diags };
@@ -644,7 +645,16 @@ impl Parser<'_> {
         self.expect(TokenKind::Colon, "after the struct name")?;
         self.block_start()?;
         let mut fields = Vec::new();
+        let mut methods = Vec::new();
+        let with_methods = self.css && annotations.iter().any(|a| a.name.name == "extern");
         loop {
+            if with_methods && self.method_follows() {
+                match self.extern_method() {
+                    Ok(method) => methods.push(method),
+                    Err(Reported) => self.skip_statement(),
+                }
+                continue;
+            }
             match self.peek().clone() {
                 TokenKind::Dedent => {
                     self.bump();
@@ -677,7 +687,26 @@ impl Parser<'_> {
                 },
             }
         }
-        Ok(StructDecl { annotations, visibility, name, generics, fields })
+        Ok(StructDecl { annotations, visibility, name, generics, fields, methods })
+    }
+
+    /// Whether a `def` comes next, after annotation lines and a visibility.
+    fn method_follows(&self) -> bool {
+        let mut n = 0;
+        while *self.peek_nth(n) == TokenKind::At {
+            while !matches!(self.peek_nth(n), TokenKind::Newline | TokenKind::Eof) {
+                n += 1;
+            }
+            n += 1;
+        }
+        n += usize::from(matches!(self.peek_nth(n), TokenKind::Pub | TokenKind::Priv));
+        *self.peek_nth(n) == TokenKind::Def
+    }
+
+    fn extern_method(&mut self) -> PResult<Function> {
+        let annotations = self.annotations()?;
+        let visibility = self.visibility();
+        self.function_with(annotations, visibility, true)
     }
 
     fn field(&mut self) -> PResult<FieldDecl> {

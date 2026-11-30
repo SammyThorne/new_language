@@ -77,6 +77,9 @@ impl<'m> Checker<'_, 'm> {
                         frozen: decl.annotations.iter().any(|a| a.name.name == "frozen"),
                         generic: false,
                         json_strict: false,
+                        extern_js: (self.dialect == super::Dialect::Fang)
+                            .then(|| super::extern_js::of_struct(decl))
+                            .flatten(),
                     });
                     self.globals.insert(name, (Global::Struct(id), decl.name.span));
                     self.export(&decl.name, Global::Struct(id), decl.visibility);
@@ -186,6 +189,7 @@ impl<'m> Checker<'_, 'm> {
             bindings: Vec::new(),
             mode: BodyMode::Normal,
             extern_symbol: None,
+            extern_js: None,
         }));
         self.globals.insert(function.name.name.clone(), (Global::Function(id), function.name.span));
         self.export(&function.name, Global::Function(id), function.visibility);
@@ -486,6 +490,8 @@ impl<'m> Checker<'_, 'm> {
                             }
                         }
                     }
+                    // Checked by `extern_js::desugar`.
+                    "extern" if is_struct && self.dialect == super::Dialect::Fang => {}
                     // Checked once every signature is known (`check_component_routes`).
                     "route" if is_struct && self.dialect == super::Dialect::Fang => {}
                     "frozen" => self.error(Diagnostic::error(
@@ -607,10 +613,11 @@ impl<'m> Checker<'_, 'm> {
                     let name = self.qualified(&function.name.name);
                     let mut signature = self.signature(function, &name, None);
                     signature.private = false;
-                    let symbol = self.function_annotations(function, &signature);
+                    let (symbol, extern_js) = self.function_annotations(function, &signature);
                     self.signatures[id.0] = signature;
                     if let Some(Some(body)) = self.bodies.get_mut(id.0) {
                         body.extern_symbol = symbol;
+                        body.extern_js = extern_js;
                     }
                 }
             }
@@ -621,8 +628,13 @@ impl<'m> Checker<'_, 'm> {
         }
     }
 
-    /// Check a function's annotations; returns the C symbol for `@extern`.
-    fn function_annotations(&mut self, function: &ast::Function, signature: &Signature) -> Option<String> {
+    /// Check a function's annotations; returns the C symbol for `@extern`, or what the Fang
+    /// dialect's `@extern(module=...)` stands for.
+    fn function_annotations(
+        &mut self,
+        function: &ast::Function,
+        signature: &Signature,
+    ) -> (Option<String>, Option<hir::JsExtern>) {
         for annotation in &function.annotations {
             // Routes are checked once every signature is known.
             if annotation.name.name == "test" {
@@ -644,7 +656,13 @@ impl<'m> Checker<'_, 'm> {
                 );
             }
         }
-        self.extern_symbol(function, signature)
+        if self.dialect == super::Dialect::Fang
+            && let Some(annotation) =
+                function.annotations.iter().find(|a| a.name.name == "extern" && super::extern_js::is_js(a))
+        {
+            return (None, self.js_function(function, annotation, signature));
+        }
+        (self.extern_symbol(function, signature), None)
     }
 
     /// A `@test` function takes nothing and returns nothing or `Result[None]`; `test` runs it.
@@ -826,8 +844,10 @@ impl<'m> Checker<'_, 'm> {
             let mut signature = self.signature(method, &format!("{type_name}.{name}"), receiver);
             signature.private = method.visibility == ast::Visibility::Priv;
             self.self_ty = None;
+            let of_js = !method.has_body && self.is_js_struct(target);
+            let extern_js = self.js_method(method, target, &signature);
             let mut other = None;
-            for annotation in &method.annotations {
+            for annotation in method.annotations.iter().filter(|a| !of_js || a.name.name != "extern") {
                 if !annotation.name.name.starts_with("http.") && !self.auth_annotation(annotation) && other.is_none() {
                     other = Some(annotation);
                 }
@@ -848,6 +868,7 @@ impl<'m> Checker<'_, 'm> {
                 bindings: bindings.to_vec(),
                 mode,
                 extern_symbol: None,
+                extern_js,
             }));
             self.inherent.insert((target, name.clone()), id);
         }
@@ -911,6 +932,7 @@ impl<'m> Checker<'_, 'm> {
                     bindings: bindings.to_vec(),
                     mode,
                     extern_symbol: None,
+                    extern_js: None,
                 }));
                 methods.push(Some(func));
             } else if let Some(&default) = self.trait_defaults.get(&(trait_id, index)) {
@@ -936,6 +958,7 @@ impl<'m> Checker<'_, 'm> {
                     bindings: bindings.to_vec(),
                     mode,
                     extern_symbol: None,
+                    extern_js: None,
                 }));
                 methods.push(Some(func));
             } else {

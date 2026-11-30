@@ -12,7 +12,7 @@ A test (`every_code_has_a_section` in `crates/lang_cli/tests/errors.rs`) fails w
 | [Syntax](#syntax-errors) | E0100 to E0104 | The tokens do not form a program |
 | [Names](#name-errors) | E0200 to E0204 | A name that is missing, repeated or used too early |
 | [Types and checking](#type-and-checking-errors) | E0300 to E0341 | Everything the type checker finds |
-| [Fang dialect](#fang-dialect-errors) | F0100 to F0306 | Markup and components, in Fang only |
+| [Fang dialect](#fang-dialect-errors) | F0100 to F0307 | Markup and components, in Fang only |
 | [Warnings](#warnings) | W0001 to W0004, W0901 to W0903 | Code that compiles but is probably a mistake |
 
 
@@ -1302,6 +1302,24 @@ error[F0304]: `render` cannot change state: it calls `Counter.bump`, which chang
 
 **What to do.** Move the change into an event handler or `mount`. To compute a value from state, return it from a method that only reads.
 
+### F0305: server-only module
+
+Browser code imports, directly or through other modules, a standard library module that only servers have, such as `sqlite`. The error shows the chain of imports. Fang's module loader reports it.
+
+From Fang's `tests/ui/server_only.fg`:
+
+```text
+error[F0305]: `sqlite` is only available on the server: server_only -> sqlite
+ --> tests/ui/server_only.fg:2:8
+  |
+2 | import sqlite
+  |        ^^^^^^ not in the browser
+  |
+  = help: keep what the browser and the server share in modules that do not import it
+```
+
+**What to do.** Keep what the browser and the server share in a module that imports neither's own modules, and reach the rest through the server's API.
+
 ### F0306: bad binding
 
 A `bind:` or `ref=` whose target does not fit: a value that is not a field or item that can be set, a field of the wrong type for the binding, or an element that does not have the property.
@@ -1317,6 +1335,22 @@ error[F0306]: `bind:value` to a `int` needs `<input type="number">` or `type="ra
 ```
 
 **What to do.** Bind `value` to a `str` field (or an `int` or `float` field on `type="number"` or `type="range"`), `checked` to a `bool` field on a checkbox, `group` to a `str` field on radio buttons, and `files` to a `list[dom.File]` field. `ref=` takes a field of type `dom.X?` for the element.
+
+### F0307: bad JavaScript declaration
+
+An `@extern(module=..., name=...)` that cannot stand for a JavaScript function or class: a missing or wrong argument, a body, a type parameter, a field in an `@extern` struct, or a type that cannot cross. Also creating an `@extern` struct's value in Fang code.
+
+From Fang's `tests/ui/extern_js.fg`:
+
+```text
+error[F0307]: `@extern` needs a `module` and a `name`
+ --> tests/ui/extern_js.fg:9:1
+  |
+9 | @extern(module="confetti")
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^ for example `@extern(module="chart.js", name="Chart")`
+```
+
+**What to do.** Declare the function without a body and with types that can cross: numbers, `bool`, `str`, `list`, `tuple`, `dict[str, T]`, `T?`, functions, `json.Value`, `@extern` structs, and structs of these. A class's constructor is a `def` with `new=True` that returns its struct.
 
 ## Warnings
 

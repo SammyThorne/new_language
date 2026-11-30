@@ -153,6 +153,19 @@ pub struct StructDef {
     pub generic: bool,
     /// `@json(strict)`: decoding rejects keys that are not fields.
     pub json_strict: bool,
+    /// A JavaScript class (Fang only).
+    pub extern_js: Option<JsExtern>,
+}
+
+/// What an `@extern(module=..., name=...)` declaration stands for (Fang only).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JsExtern {
+    /// The JavaScript module, as written in an `import`. Empty for a method.
+    pub module: String,
+    /// The export, or the name of the method.
+    pub name: String,
+    /// Called with `new`.
+    pub new: bool,
 }
 
 #[derive(Debug)]
@@ -161,6 +174,8 @@ pub struct FieldDef {
     pub ty: Ty,
     /// The key in JSON: the field's name, or the one given by `@json(name="...")`.
     pub json_name: String,
+    /// Whether `@json(name=...)` gave it: such a name is not changed for JavaScript (Fang only).
+    pub json_named: bool,
     /// The default value, for decoding JSON that leaves the field out.
     pub default: Option<Expr>,
 }
@@ -190,6 +205,8 @@ pub struct Function {
     /// Bound to a C function with `@extern("symbol")`; it has no body. Code generation emits a
     /// wrapper that converts the arguments to the C calling convention.
     pub extern_symbol: Option<String>,
+    /// Stands for a JavaScript function or method, and has no body (Fang only).
+    pub extern_js: Option<JsExtern>,
     /// Where the function is declared (its name), for debug information.
     pub span: Option<Span>,
 }

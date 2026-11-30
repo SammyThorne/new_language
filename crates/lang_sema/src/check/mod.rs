@@ -25,6 +25,7 @@ mod component_route;
 mod concurrency;
 mod consts;
 mod expr;
+mod extern_js;
 mod generics;
 mod http;
 mod items;
@@ -226,6 +227,7 @@ fn run(
             .enumerate()
             .map(|(i, m)| {
                 let mut module = m.ast.clone();
+                extern_js::desugar(&mut module, diags);
                 if let Some(file) = component::desugar(&mut module, sources, diags) {
                     generated.push((i + 1, file));
                 }
@@ -341,6 +343,8 @@ struct StructInfo {
     generic: bool,
     /// `@json(strict)` on the struct.
     json_strict: bool,
+    /// `@extern(module=..., name=...)` on the struct (Fang only).
+    extern_js: Option<hir::JsExtern>,
 }
 
 #[derive(Clone)]
@@ -454,6 +458,8 @@ struct Body<'m> {
     mode: BodyMode,
     /// For `@extern("symbol")`: the C function this one stands for.
     extern_symbol: Option<String>,
+    /// For `@extern(module=..., name=...)`, and methods of such structs (Fang only).
+    extern_js: Option<hir::JsExtern>,
 }
 
 /// Where diagnostics go, with switches to drop them.
@@ -867,6 +873,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                     name: f.name.clone(),
                     ty: f.ty,
                     json_name: f.json_name.clone().unwrap_or_else(|| f.name.clone()),
+                    json_named: f.json_name.is_some(),
                     default: f.default.clone(),
                 })
                 .collect()
@@ -885,6 +892,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 fields: fields(&s.fields),
                 generic: s.generic,
                 json_strict: s.json_strict,
+                extern_js: s.extern_js.clone(),
             })
             .collect();
         let enums = self
@@ -1484,11 +1492,11 @@ impl<'a, 'm> Checker<'a, 'm> {
     fn function(&mut self, id: FuncId) -> Option<hir::Function> {
         let body = self.bodies[id.0].as_ref()?;
         let (ast, self_ty, bindings, mode) = (body.ast, body.self_ty, body.bindings.clone(), body.mode);
-        let extern_symbol = body.extern_symbol.clone();
+        let (extern_symbol, extern_js) = (body.extern_symbol.clone(), body.extern_js.clone());
         let signature = self.signatures[id.0].clone();
         self.enter_module(self.module_of(ast.name.span));
-        if let Some(symbol) = extern_symbol {
-            return Some(self.extern_function(&signature, symbol));
+        if extern_symbol.is_some() || extern_js.is_some() {
+            return Some(self.extern_function(&signature, extern_symbol, extern_js));
         }
         let generic = matches!(mode, BodyMode::GenericCheck | BodyMode::Skip)
             || bindings.iter().any(|(_, t)| self.types.contains_param(*t))
@@ -1504,6 +1512,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 generic: true,
                 closure: false,
                 extern_symbol: None,
+                extern_js: None,
                 span: Some(ast.name.span),
             });
         }
@@ -1544,6 +1553,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             generic: false,
             closure: false,
             extern_symbol: None,
+            extern_js: None,
             span: Some(function.name.span),
         }
     }
