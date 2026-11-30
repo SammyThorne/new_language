@@ -399,6 +399,33 @@ fn the_default_dialect_has_no_routes_on_structs_and_no_css() {
     }
 }
 
+#[test]
+fn an_fstring_prop_has_the_props_type() {
+    let source = "@component\nstruct Card:\n    title: str\n    body: Html = f\"<i>x</i>\"\n    rows: list[Html] = []\n\n\
+        impl Card:\n    def render(self) -> Html:\n        return f\"<p>{self.title}{self.body}{self.rows}</p>\"\n\n\
+        @component\nstruct Page:\n    n: int = 1\n\nimpl Page:\n    def render(self) -> Html:\n        \
+        return f\"\"\"<Card key={f'k{self.n}'} title={f'n {self.n}'} body={f'<b>{self.n}</b>'} \
+        rows={[f'<i key={x}>{x}</i>' for x in [1]]} />\"\"\"\n\ndef main():\n    pass\n";
+    let (program, found) = fang(source);
+    assert!(found.is_empty() && program.is_some(), "{found:?}");
+}
+
+#[test]
+fn analysis_and_names_for_markup() {
+    let text = format!("@component\nstruct Page:\n    title: str = \"x\"\n\n{PAGE}");
+    let mut sources = SourceMap::default();
+    let file = sources.add("test.src", text.clone());
+    let mut diags = Diagnostics::default();
+    let module = lang_syntax::parse_with_css(&lang_syntax::lex_with_lambda_holes(file, &text, &mut diags), &mut diags);
+    let inputs = [ModuleInput { name: "test".into(), ast: &module, stdlib: false }];
+    let (_, completions) = analyze_in(&inputs, &mut sources, &mut diags, Dialect::Fang);
+    assert!(!diags.has_errors(), "{:?}", diags.sorted());
+    assert!(completions.by_type["Page"].iter().any(|m| m.name == "title"));
+    let names = html_names();
+    assert!(names.elements["input"].contains(&"checked") && names.elements["input"].contains(&"class"));
+    assert!(names.events.contains_key("click") && names.boolean.contains(&"hidden") && names.foreign.contains(&"svg"));
+}
+
 // ---- Fang dialect: `@extern(module=...)` ------------------------------------------------------
 
 const CHART: &str = "@extern(module=\"chart.js\", name=\"Chart\")\nstruct Chart:\n    def resize_to(self, w: int)\n    @extern(name=\"toISOString\")\n    pub def iso(self) -> str\n\nimpl Chart:\n    def twice(self):\n        self.resize_to(2)\n\n";

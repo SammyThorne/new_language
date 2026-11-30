@@ -87,6 +87,35 @@ fn html_data() -> &'static HtmlData {
     })
 }
 
+/// The names markup may use, for completion in the Fang dialect's language server, sorted: the
+/// elements, or the attributes or events of one.
+pub fn html_names() -> HtmlNames {
+    let data = html_data();
+    fn sorted<'a>(names: impl Iterator<Item = &'a &'static str>) -> Vec<&'static str> {
+        let mut names: Vec<&str> = names.copied().collect();
+        names.sort_unstable();
+        names
+    }
+    HtmlNames {
+        elements: data.elements.iter().map(|(name, own)| (*name, sorted(own.union(&data.global)))).collect(),
+        foreign: sorted(data.foreign.iter()),
+        events: data.events.iter().map(|(name, types)| (*name, types.clone())).collect(),
+        boolean: sorted(data.boolean.iter()),
+    }
+}
+
+/// See [`html_names`].
+pub struct HtmlNames {
+    /// Elements with the attributes they may have.
+    pub elements: std::collections::BTreeMap<&'static str, Vec<&'static str>>,
+    /// SVG and MathML elements, whose attributes are not checked.
+    pub foreign: Vec<&'static str>,
+    /// Events with the types of event their handlers may take.
+    pub events: std::collections::BTreeMap<&'static str, Vec<&'static str>>,
+    /// Attributes without a value.
+    pub boolean: Vec<&'static str>,
+}
+
 /// The value of a boolean attribute that is present, which the runtime writes as the bare name.
 const PRESENT: &str = "\u{0}";
 
@@ -312,7 +341,7 @@ impl Lower<'_> {
         }
     }
 
-    /// The hole's expression as written, for `bind:` and `ref`, which name a place.
+    /// The hole's expression as written: for props, and for `bind:` and `ref`, which name a place.
     fn hole_place(&self, index: usize) -> Option<ast::Expr> {
         match self.hole(index) {
             ast::FStringPart::Expr { expr, spec: None, conversion: None } => Some(expr.clone()),
@@ -1004,7 +1033,8 @@ impl Lower<'_> {
             let value = match &attr.value {
                 AttrValue::Present => ex(ast::ExprKind::Bool(true), span),
                 AttrValue::Text(text) => string(text, span),
-                AttrValue::Hole(index) => self.hole_expr(*index),
+                // Whether an f-string is markup depends on the prop's type.
+                AttrValue::Hole(index) => self.hole_place(*index).unwrap_or_else(|| self.hole_expr(*index)),
             };
             if attr.name == "key" {
                 key = Some(value);

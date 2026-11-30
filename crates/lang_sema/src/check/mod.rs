@@ -53,6 +53,7 @@ pub const PRELUDE: &str = include_str!("../prelude.lang");
 pub const FANG_PRELUDE: &str = include_str!("../prelude_fang.lang");
 
 pub use lang_names::Dialect;
+pub use markup::html_names;
 
 /// The file name the prelude has in diagnostics.
 pub const PRELUDE_NAME: &str = "<prelude>";
@@ -198,7 +199,17 @@ pub fn analyze(
     sources: &mut SourceMap,
     diags: &mut Diagnostics,
 ) -> (Vec<IndexEntry>, completion::Completions) {
-    let (_, index, completions) = run(inputs, sources, diags, "main", true, Dialect::default());
+    analyze_in(inputs, sources, diags, Dialect::default())
+}
+
+/// [`analyze`] for a dialect.
+pub fn analyze_in(
+    inputs: &[ModuleInput],
+    sources: &mut SourceMap,
+    diags: &mut Diagnostics,
+    dialect: Dialect,
+) -> (Vec<IndexEntry>, completion::Completions) {
+    let (_, index, completions) = run(inputs, sources, diags, "main", true, dialect);
     (index, completions.unwrap_or_default())
 }
 

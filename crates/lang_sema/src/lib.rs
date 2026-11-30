@@ -9,6 +9,6 @@ pub mod stdlib;
 pub mod types;
 
 pub use check::{
-    Completions, Dialect, IndexEntry, Member, MemberKind, ModuleInput, analyze, check, check_modules, check_program,
-    check_program_in,
+    Completions, Dialect, IndexEntry, Member, MemberKind, ModuleInput, analyze, analyze_in, check, check_modules,
+    check_program, check_program_in, html_names,
 };
