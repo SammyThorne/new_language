@@ -12,7 +12,14 @@ use lang_diag::{Diagnostic, Diagnostics, Span, codes};
 
 pub fn parse(tokens: &[Token], diags: &mut Diagnostics) -> Module {
     assert!(matches!(tokens.last(), Some(Token { kind: TokenKind::Eof, .. })), "token stream must end with Eof");
-    let mut parser = Parser { tokens, pos: 0, line_start: 0, diags };
+    let mut parser = Parser { tokens, pos: 0, line_start: 0, css: false, diags };
+    parser.module()
+}
+
+/// Parse a file of the Fang dialect: as `parse`, except that `import "./x.css"` is allowed.
+pub fn parse_with_css(tokens: &[Token], diags: &mut Diagnostics) -> Module {
+    assert!(matches!(tokens.last(), Some(Token { kind: TokenKind::Eof, .. })), "token stream must end with Eof");
+    let mut parser = Parser { tokens, pos: 0, line_start: 0, css: true, diags };
     parser.module()
 }
 
@@ -26,6 +33,8 @@ struct Parser<'a> {
     pos: usize,
     /// Byte offset where the current logical line starts.
     line_start: u32,
+    /// See `parse_with_css`.
+    css: bool,
     diags: &'a mut Diagnostics,
 }
 
@@ -245,6 +254,7 @@ impl Parser<'_> {
     fn module(&mut self) -> Module {
         let start = Span { lo: 0, hi: 0, ..self.span() };
         let mut items = Vec::new();
+        let mut css_imports = Vec::new();
         loop {
             match self.peek().clone() {
                 TokenKind::Eof => break,
@@ -271,6 +281,12 @@ impl Parser<'_> {
                 {
                     match self.type_alias(Visibility::Default) {
                         Ok(alias) => items.push(Item::TypeAlias(alias)),
+                        Err(Reported) => self.skip_statement(),
+                    }
+                }
+                TokenKind::Import if self.css && matches!(self.peek_nth(1), TokenKind::Str(_)) => {
+                    match self.css_import() {
+                        Ok(import) => css_imports.push(import),
                         Err(Reported) => self.skip_statement(),
                     }
                 }
@@ -306,7 +322,23 @@ impl Parser<'_> {
                 }
             }
         }
-        Module { items, start }
+        Module { items, css_imports, start }
+    }
+
+    fn css_import(&mut self) -> PResult<CssImport> {
+        self.bump();
+        let token = self.bump();
+        let TokenKind::Str(path) = token.kind else { unreachable!("a string follows `import`") };
+        if !path.ends_with(".css") {
+            return Err(self.error(
+                "only `.css` files are imported by path",
+                token.span,
+                "not a `.css` file",
+                Some("import a module by name: `import a.b`"),
+            ));
+        }
+        self.end_of_statement()?;
+        Ok(CssImport { path, span: token.span })
     }
 
     /// `type Name = T`, after any `pub` or `priv`.
@@ -1776,6 +1808,10 @@ impl Parser<'_> {
                 self.bump();
                 return Ok(Expr { kind: ExprKind::FString(self.fstring(pieces, span)?), span });
             }
+            TokenKind::Css { text, offset } => {
+                let text_span = Span::new(span.file, offset, offset + text.len());
+                ExprKind::Css { text, text_span }
+            }
             TokenKind::True => ExprKind::Bool(true),
             TokenKind::False => ExprKind::Bool(false),
             TokenKind::NoneKw => ExprKind::None,
@@ -1897,7 +1933,8 @@ impl Parser<'_> {
                 FPiece::Literal(text) => parts.push(FStringPart::Literal(text)),
                 FPiece::Code { text, offset, spec, conversion, lambda_holes } => {
                     let tokens = lex_fragment_in(span.file, &text, offset, lambda_holes, self.diags);
-                    let mut sub = Parser { tokens: &tokens, pos: 0, line_start: offset as u32, diags: self.diags };
+                    let mut sub =
+                        Parser { tokens: &tokens, pos: 0, line_start: offset as u32, css: self.css, diags: self.diags };
                     let expr = match sub.expr() {
                         Ok(expr) if sub.at(&TokenKind::Eof) => expr,
                         Ok(_) => {
@@ -1946,6 +1983,7 @@ mod tests {
             ExprKind::Float(v) => format!("{v:?}"),
             ExprKind::Str(s) => format!("{s:?}"),
             ExprKind::FString(parts) => format!("f[{}]", parts.len()),
+            ExprKind::Css { text, .. } => format!("css{text:?}"),
             ExprKind::Bool(b) => if *b { "True" } else { "False" }.to_string(),
             ExprKind::None => "None".to_string(),
             ExprKind::Name(n) => n.clone(),

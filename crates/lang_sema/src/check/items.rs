@@ -486,6 +486,8 @@ impl<'m> Checker<'_, 'm> {
                             }
                         }
                     }
+                    // Checked once every signature is known (`check_component_routes`).
+                    "route" if is_struct && self.dialect == super::Dialect::Fang => {}
                     "frozen" => self.error(Diagnostic::error(
                         codes::BAD_ANNOTATION,
                         "`@frozen` only applies to structs",

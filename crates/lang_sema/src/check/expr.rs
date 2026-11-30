@@ -222,6 +222,7 @@ impl Checker<'_, '_> {
                     self.fstring(cx, parts, span)
                 }
             },
+            ast::ExprKind::Css { text, text_span } => self.css_literal(text, *text_span, span),
             ast::ExprKind::Name(name) => self.name_value(cx, name, span, expected),
             ast::ExprKind::Call { callee, args } => self.call(cx, callee, args, span, expected),
             ast::ExprKind::Attr { object, name } => self.attr(cx, object, name, expected),

@@ -13,7 +13,7 @@ A test (`every_code_has_a_section` in `crates/lang_cli/tests/errors.rs`) fails w
 | [Names](#name-errors) | E0200 to E0204 | A name that is missing, repeated or used too early |
 | [Types and checking](#type-and-checking-errors) | E0300 to E0341 | Everything the type checker finds |
 | [Fang dialect](#fang-dialect-errors) | F0100 to F0306 | Markup and components, in Fang only |
-| [Warnings](#warnings) | W0001 to W0004, W0901 to W0902 | Code that compiles but is probably a mistake |
+| [Warnings](#warnings) | W0001 to W0004, W0901 to W0903 | Code that compiles but is probably a mistake |
 
 
 ## Lexical errors
@@ -1158,6 +1158,22 @@ error[F0101]: a value inside quotes in `href="..."`: put the whole value in brac
 
 **What to do.** Write a value as quoted text, `class="price"`, or as one whole value in braces, `href={url}`. For text mixed with values, build it with an f-string: `href={f"/u/{id}"}`.
 
+### F0102: CSS syntax
+
+A `css` literal, or a stylesheet that the program imports, is not valid CSS.
+
+From Fang's `tests/ui/css_syntax.fg`:
+
+```text
+error[F0102]: the CSS is not valid: unexpected `red`
+ --> tests/ui/css_syntax.fg:4:17
+  |
+4 | .card h2 { color red; }
+  |                 ^ here
+```
+
+**What to do.** Correct the CSS at the place shown. Load another stylesheet with `import "./name.css"` rather than `@import`.
+
 ### F0200: unknown element
 
 Markup names an element that HTML (or SVG) does not have, an attribute the element does not have, or an event the DOM does not have.
@@ -1177,6 +1193,24 @@ error[F0200]: unknown element `<blink>`
 An unknown attribute gets the same code, with the closest attribute the element has. An attribute such as `onclick` is pointed to `on:click`, since handlers are functions, not JavaScript text.
 
 **What to do.** Use an HTML element, a custom element (its name has a `-`, such as `my-widget`), or a component (its name starts with a capital letter, such as `<Card>`).
+
+### F0201: route field
+
+A component's `@route` path has a `{name}` that is not one of its public fields, so there is nowhere to put that part of the address.
+
+From Fang's `tests/ui/route_field.fg`:
+
+```text
+error[F0201]: the path has `{ident}`, but `NotePage` has no field `ident` to put it in
+ --> tests/ui/route_field.fg:2:1
+  |
+2 | @route("/notes/{ident}")
+  | ^^^^^^^^^^^^^^^^^^^^^^^^ `{ident}` is not used
+  |
+  = help: add the field, for example `ident: str`
+```
+
+**What to do.** Add a public field with that name, or correct the name in the path. The types a field can have are those of a path parameter ([E0340](#e0340-bad-route)).
 
 ### F0300: value not allowed in markup
 
@@ -1393,3 +1427,21 @@ warning[W0902]: this list is filtered or reordered, but its items have no `key=`
 ```
 
 **What to do.** Add `key={...}` with a unique, stable id to the top element of each item: `f"<li key={t.id}>..."`.
+
+### W0903: dead link
+
+In Fang only: a `<Link to="...">` gives an address on this site that no `@route` matches, so it would show the `*` page or nothing.
+
+From Fang's `tests/ui/route_dead_link.fg`:
+
+```text
+warning[W0903]: no route matches the link to `/notes/abc`
+  --> tests/ui/route_dead_link.fg:13:16
+   |
+13 |         return f"""
+   |                ^^^^ this link shows no page
+   |
+   = help: add a `@route` for it, or change the address
+```
+
+**What to do.** Correct the address, or add a route for it.

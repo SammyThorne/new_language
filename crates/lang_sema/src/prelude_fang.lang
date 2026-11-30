@@ -27,6 +27,11 @@ impl Html for StaticHtml:
     def __node(self) -> StaticHtml:
         return self
 
+struct Css:
+    """A `css` literal: a stylesheet for the markup written in its file. The compiler takes the
+    text out of the program, so there is nothing to do with the value."""
+    priv __sheet: int
+
 trait Component(Html):
     """A struct marked `@component`: its fields are its props and state, and `render` builds
     its markup. `mount` runs after its markup is in the page, `unmount` before it is removed."""

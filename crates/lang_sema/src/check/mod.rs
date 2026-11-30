@@ -21,6 +21,7 @@ mod builtins;
 mod closures;
 mod completion;
 mod component;
+mod component_route;
 mod concurrency;
 mod consts;
 mod expr;
@@ -272,6 +273,7 @@ fn run(
     checker.check_derives();
     checker.check_pending_hashable();
     checker.check_field_defaults();
+    checker.check_component_routes();
     let entry = checker.check_main(module, entry);
     // Checking bodies can instantiate generic functions and types, adding more bodies.
     let mut functions: Vec<Option<hir::Function>> = Vec::new();
@@ -589,6 +591,9 @@ struct Checker<'a, 'm> {
     dialect: Dialect,
     /// The Fang dialect's markup types, found in its prelude.
     markup: Option<markup::MarkupTypes>,
+    /// The Fang dialect's `@route` components and `css` literals.
+    component_routes: Vec<hir::Route>,
+    stylesheets: Vec<hir::Stylesheet>,
     /// The files of generated source.
     generated_files: Vec<FileId>,
     /// Whether the program asks for its API documentation, so `mount` generates it (docs/12).
@@ -845,6 +850,8 @@ impl<'a, 'm> Checker<'a, 'm> {
             generated: 0,
             dialect: Dialect::default(),
             markup: None,
+            component_routes: Vec::new(),
+            stylesheets: Vec::new(),
             generated_files: Vec::new(),
             uses_docs: false,
             openapi_names: HashMap::new(),
@@ -929,6 +936,8 @@ impl<'a, 'm> Checker<'a, 'm> {
             builtins: self.builtins.expect("the prelude defines the built-in traits"),
             parse_error: self.parse_error.expect("the prelude defines ParseError"),
             json: self.json,
+            routes: self.component_routes,
+            stylesheets: self.stylesheets,
         }
     }
 

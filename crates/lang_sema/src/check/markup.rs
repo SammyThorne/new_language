@@ -194,15 +194,15 @@ impl Checker<'_, '_> {
             return Err(value);
         }
         let span = value.span;
-        let node = hir::Expr {
-            kind: hir::ExprKind::Call { func: m.text, args: vec![value] },
-            ty: m.static_html,
-            span,
-        };
+        let node = hir::Expr { kind: hir::ExprKind::Call { func: m.text, args: vec![value] }, ty: m.static_html, span };
         Ok(match self.conversion(m.static_html, expected) {
             Some(conversion) => self.convert(node, conversion, expected),
             None => node,
         })
+    }
+
+    pub(super) fn is_component(&self, ty: Ty) -> bool {
+        self.markup.is_some_and(|m| self.implements(ty, m.component_trait))
     }
 
     /// Whether an f-string expected as `ty` is markup.

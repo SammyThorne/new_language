@@ -136,8 +136,12 @@ pub const FORM_CONFLICT: &str = "E0343";
 pub const MARKUP_SYNTAX: &str = "F0100";
 /// An attribute in markup is not well formed.
 pub const MARKUP_ATTRIBUTE: &str = "F0101";
+/// A `css` literal or an imported stylesheet is not valid CSS.
+pub const CSS_SYNTAX: &str = "F0102";
 /// Markup names an element or attribute that HTML does not have.
 pub const UNKNOWN_ELEMENT: &str = "F0200";
+/// A `@route` path names a field that the component does not have.
+pub const ROUTE_FIELD: &str = "F0201";
 /// A value that cannot be put in markup, or a prop that does not fit.
 pub const BAD_MARKUP_VALUE: &str = "F0300";
 /// A `priv` field of a component set from markup.
@@ -154,13 +158,17 @@ pub const BAD_BINDING: &str = "F0306";
 pub const MARKUP_AS_STR: &str = "W0901";
 /// A list built from reordered or filtered state, without `key=`.
 pub const UNKEYED_LIST: &str = "W0902";
+/// A `Link` to a path that no `@route` matches.
+pub const DEAD_LINK: &str = "W0903";
 
 /// Codes exercised by the browser compiler's UI suite, not by native programs.
 /// The native suite verifies this list against the reserved F and W09 ranges.
 pub const FANG_ONLY: &[&str] = &[
     MARKUP_SYNTAX,
     MARKUP_ATTRIBUTE,
+    CSS_SYNTAX,
     UNKNOWN_ELEMENT,
+    ROUTE_FIELD,
     BAD_MARKUP_VALUE,
     PRIV_PROP,
     NOT_STATIC,
@@ -169,6 +177,7 @@ pub const FANG_ONLY: &[&str] = &[
     BAD_BINDING,
     MARKUP_AS_STR,
     UNKEYED_LIST,
+    DEAD_LINK,
 ];
 
 /// A variable that is assigned but never read.

@@ -32,6 +32,12 @@ pub enum TokenKind {
     Str(String),
     /// An f-string: literal text and `{expression:spec}` pieces.
     FString(Vec<FPiece>),
+    /// `css"""..."""`, only lexed by `lex_with_lambda_holes`: the text as written, and the byte
+    /// offset in the file where it starts.
+    Css {
+        text: String,
+        offset: usize,
+    },
 
     // Layout, produced from line breaks and indentation.
     Newline,
@@ -168,7 +174,9 @@ impl TokenKind {
     pub fn text(&self) -> Option<&'static str> {
         use TokenKind::*;
         Some(match self {
-            Name(_) | Int(_) | Float(_) | Str(_) | FString(_) | Newline | Indent | Dedent | Eof => return None,
+            Name(_) | Int(_) | Float(_) | Str(_) | FString(_) | Css { .. } | Newline | Indent | Dedent | Eof => {
+                return None;
+            }
             And => "and",
             Assert => "assert",
             As => "as",
@@ -254,6 +262,7 @@ impl TokenKind {
             TokenKind::Float(value) => format!("number `{value}`"),
             TokenKind::Str(_) => "string".to_string(),
             TokenKind::FString(_) => "f-string".to_string(),
+            TokenKind::Css { .. } => "`css` literal".to_string(),
             TokenKind::Newline => "end of line".to_string(),
             TokenKind::Indent => "indented block".to_string(),
             TokenKind::Dedent => "end of block".to_string(),
@@ -272,6 +281,7 @@ impl fmt::Display for TokenKind {
             TokenKind::Float(value) => write!(f, "Float({value:?})"),
             TokenKind::Str(value) => write!(f, "Str({value:?})"),
             TokenKind::FString(pieces) => write!(f, "FString({} pieces)", pieces.len()),
+            TokenKind::Css { text, .. } => write!(f, "Css({text:?})"),
             TokenKind::Newline => f.write_str("NEWLINE"),
             TokenKind::Indent => f.write_str("INDENT"),
             TokenKind::Dedent => f.write_str("DEDENT"),

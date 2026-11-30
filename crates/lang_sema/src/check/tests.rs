@@ -330,3 +330,71 @@ fn suggestions() {
     assert_eq!(closest("Name", ["name"].into_iter()), Some("name"));
     assert_eq!(edit_distance("kitten", "sitting"), 3);
 }
+
+// ---- Fang dialect: `@route` and `css` literals -----------------------------------------------
+
+fn fang(text: &str) -> (Option<hir::Program>, Vec<(&'static str, String)>) {
+    let mut sources = SourceMap::default();
+    let file = sources.add("test.src", text);
+    let mut diags = Diagnostics::default();
+    let tokens = lang_syntax::lex_with_lambda_holes(file, text, &mut diags);
+    let module = lang_syntax::parse_with_css(&tokens, &mut diags);
+    assert!(!diags.has_errors(), "test program does not parse");
+    let inputs = [ModuleInput { name: "test".into(), ast: &module, stdlib: false }];
+    let program = check_program_in(&inputs, &mut sources, &mut diags, "main", Dialect::Fang);
+    (program, diags.sorted().iter().map(|d| (d.code, d.message.clone())).collect())
+}
+
+const PAGE: &str = "impl Page:\n    def render(self) -> Html:\n        return f\"<p>x</p>\"\n\ndef main():\n    pass\n";
+
+#[test]
+fn component_routes_are_listed_with_how_their_fields_are_bound() {
+    let source = format!(
+        "@route(\"/p/{{id}}\")\n@component\nstruct Page:\n    id: int\n    tab: str = \"view\"\n    q: str?\n    priv n: int = 0\n\n{PAGE}"
+    );
+    let (program, found) = fang(&source);
+    assert!(found.is_empty(), "{found:?}");
+    let routes = program.unwrap().routes;
+    use hir::RouteField::{Default, Path, Query};
+    assert_eq!(routes[0].path, "/p/{id}");
+    // The last is the `children` field every component has.
+    assert_eq!(routes[0].fields, [Path, Query, Query, Default, Default]);
+}
+
+#[test]
+fn component_route_errors() {
+    for (path, fields, code) in [
+        ("/p/{id}", "    name: str = \"\"", codes::ROUTE_FIELD),
+        ("/p/{id}", "    priv id: int = 0", codes::ROUTE_FIELD),
+        ("/p/{id}", "    id: list[int]", codes::BAD_ROUTE),
+        ("/p", "    id: int", codes::BAD_ROUTE),
+        ("p", "    id: int = 0", codes::BAD_ROUTE),
+    ] {
+        let (_, found) = fang(&format!("@route({path:?})\n@component\nstruct Page:\n{fields}\n\n{PAGE}"));
+        assert_eq!(found.iter().map(|f| f.0).collect::<Vec<_>>(), [code], "{path} {fields}: {found:?}");
+    }
+}
+
+#[test]
+fn css_literals_are_listed_with_their_text_as_written() {
+    let source = "const S = css\"\"\".a { content: \"\\201C\"; }\"\"\"\n\ndef main():\n    pass\n";
+    let (program, found) = fang(source);
+    assert!(found.is_empty(), "{found:?}");
+    let sheets = program.unwrap().stylesheets;
+    assert_eq!(sheets.len(), 1);
+    assert_eq!(sheets[0].text, ".a { content: \"\\201C\"; }");
+    assert_eq!(&source[sheets[0].span.lo as usize..sheets[0].span.hi as usize], sheets[0].text);
+}
+
+#[test]
+fn the_default_dialect_has_no_routes_on_structs_and_no_css() {
+    assert_eq!(errors("@route(\"/p\")\nstruct Page:\n    n: int\n\ndef main():\n    pass\n"), [codes::BAD_ANNOTATION]);
+    for text in ["const S = css\"a\"\n", "import \"./x.css\"\n"] {
+        let mut sources = SourceMap::default();
+        let file = sources.add("test.src", text);
+        let mut diags = Diagnostics::default();
+        let tokens = lang_syntax::lex(file, text, &mut diags);
+        lang_syntax::parse(&tokens, &mut diags);
+        assert_eq!(diags.sorted().iter().map(|d| d.code).collect::<Vec<_>>(), [codes::UNEXPECTED_TOKEN], "{text}");
+    }
+}

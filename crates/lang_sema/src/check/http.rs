@@ -324,7 +324,13 @@ impl<'m> Checker<'_, 'm> {
         mk(K::Builtin { op: hir::Builtin::HttpServe, args: vec![listener, handler] }, Ty::NONE, span)
     }
 
-    fn route_error(&mut self, message: impl Into<String>, span: Span, label: impl Into<String>, help: Option<&str>) {
+    pub(super) fn route_error(
+        &mut self,
+        message: impl Into<String>,
+        span: Span,
+        label: impl Into<String>,
+        help: Option<&str>,
+    ) {
         let mut diagnostic = Diagnostic::error(codes::BAD_ROUTE, message, span, label);
         if let Some(help) = help {
             diagnostic = diagnostic.with_help(help);
@@ -779,55 +785,9 @@ impl<'m> Checker<'_, 'm> {
                 binding
             } else if names.contains(&param.name) {
                 used_names.push(param.name.clone());
-                match self.scalar_of(param.ty) {
-                    Some(kind) => Binding::Path { name: param.name.clone(), kind },
-                    None => {
-                        let shown = self.display(param.ty);
-                        self.route_error(
-                            format!("path parameter `{}` cannot be a `{shown}`", param.name),
-                            param.hint_span,
-                            "not parsed from a path",
-                            Some(
-                                "path parameters are `int`, `float`, `bool`, `str`, or a type with a string form (`JsonString`) such as `uuid.Uuid` or `datetime.Date`",
-                            ),
-                        );
-                        return None;
-                    }
-                }
-            } else if let Some((kind, optional)) = self
-                .scalar_of(param.ty)
-                .map(|k| (k, false))
-                .or_else(|| self.types.option_inner(param.ty).and_then(|t| self.scalar_of(t)).map(|k| (k, true)))
-            {
-                let default = match &ast_param.default {
-                    None => None,
-                    Some(expr) => match self.literal_text(expr) {
-                        Some(text) if matches!(kind, Scalar::Text(_)) && text != "None" => {
-                            let shown = self.display(param.ty);
-                            self.route_error(
-                                format!(
-                                    "query parameter `{}` is a `{shown}`, so its default can only be `None`",
-                                    param.name
-                                ),
-                                expr.span,
-                                "not a default for this type",
-                                Some("make it optional with `= None`, and supply the default in the handler"),
-                            );
-                            return None;
-                        }
-                        Some(text) => Some(text),
-                        None => {
-                            self.route_error(
-                                format!("the default of query parameter `{}` must be a literal", param.name),
-                                expr.span,
-                                "not a literal",
-                                Some("use a number, string, `True`, `False` or `None`"),
-                            );
-                            return None;
-                        }
-                    },
-                };
-                Binding::Query { name: param.name.clone(), kind, optional, default }
+                self.path_binding(&param.name, param.ty, param.hint_span)?
+            } else if self.query_scalar(param.ty).is_some() {
+                self.query_binding(&param.name, param.ty, ast_param.default.as_ref())?
             } else if self.json_capable_for(param.ty, self.builtin().from_json) {
                 if let Some(first) = &form {
                     self.form_conflict(
@@ -969,8 +929,65 @@ impl<'m> Checker<'_, 'm> {
         })
     }
 
+    /// How the path segment `name` is read as a `ty`, or `None` after reporting that it cannot be.
+    /// Shared by the parameters of `@http` routes and the fields of Fang's `@route` components.
+    pub(super) fn path_binding(&mut self, name: &str, ty: Ty, span: Span) -> Option<Binding> {
+        let Some(kind) = self.scalar_of(ty) else {
+            let shown = self.display(ty);
+            self.route_error(
+                format!("path parameter `{name}` cannot be a `{shown}`"),
+                span,
+                "not parsed from a path",
+                Some(
+                    "path parameters are `int`, `float`, `bool`, `str`, or a type with a string form (`JsonString`) such as `uuid.Uuid` or `datetime.Date`",
+                ),
+            );
+            return None;
+        };
+        Some(Binding::Path { name: name.to_string(), kind })
+    }
+
+    /// The scalar a query parameter of type `ty` is read as, and whether it is optional.
+    pub(super) fn query_scalar(&self, ty: Ty) -> Option<(Scalar, bool)> {
+        self.scalar_of(ty)
+            .map(|k| (k, false))
+            .or_else(|| self.types.option_inner(ty).and_then(|t| self.scalar_of(t)).map(|k| (k, true)))
+    }
+
+    /// How the query parameter `name` is read as a `ty` that `query_scalar` accepts, or `None`
+    /// after reporting what is wrong with its default. Shared as `path_binding` is.
+    pub(super) fn query_binding(&mut self, name: &str, ty: Ty, default: Option<&ast::Expr>) -> Option<Binding> {
+        let (kind, optional) = self.query_scalar(ty)?;
+        let default = match default {
+            None => None,
+            Some(expr) => match self.literal_text(expr) {
+                Some(text) if matches!(kind, Scalar::Text(_)) && text != "None" => {
+                    let shown = self.display(ty);
+                    self.route_error(
+                        format!("query parameter `{name}` is a `{shown}`, so its default can only be `None`"),
+                        expr.span,
+                        "not a default for this type",
+                        Some("make it optional with `= None`, and supply the default in the handler"),
+                    );
+                    return None;
+                }
+                Some(text) => Some(text),
+                None => {
+                    self.route_error(
+                        format!("the default of query parameter `{name}` must be a literal"),
+                        expr.span,
+                        "not a literal",
+                        Some("use a number, string, `True`, `False` or `None`"),
+                    );
+                    return None;
+                }
+            },
+        };
+        Some(Binding::Query { name: name.to_string(), kind, optional, default })
+    }
+
     /// The `{name}` segments of a route path, after checking its syntax.
-    fn path_names(&mut self, path: &str, span: Span) -> Option<Vec<String>> {
+    pub(super) fn path_names(&mut self, path: &str, span: Span) -> Option<Vec<String>> {
         if !path.starts_with('/') {
             self.route_error(format!("route path `{path}` must start with `/`"), span, "not a path", None);
             return None;

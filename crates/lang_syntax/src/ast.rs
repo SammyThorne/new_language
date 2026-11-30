@@ -8,6 +8,8 @@ use lang_diag::Span;
 #[derive(Debug, Clone)]
 pub struct Module {
     pub items: Vec<Item>,
+    /// `import "./x.css"`, only parsed by `parse_with_css`.
+    pub css_imports: Vec<CssImport>,
     /// A zero-width span at the start of the file, for diagnostics about the file as a whole.
     pub start: Span,
 }
@@ -41,6 +43,13 @@ pub struct ImportDecl {
     pub alias: Option<Ident>,
     /// For `from ... import`: each imported name and its optional `as` name.
     pub names: Option<Vec<(Ident, Option<Ident>)>>,
+    pub span: Span,
+}
+
+/// `import "./reset.css"`: a global stylesheet.
+#[derive(Debug, Clone)]
+pub struct CssImport {
+    pub path: String,
     pub span: Span,
 }
 
@@ -332,6 +341,11 @@ pub enum ExprKind {
     Float(f64),
     Str(String),
     FString(Vec<FStringPart>),
+    /// `css"""..."""`: its text, and where that is in the file.
+    Css {
+        text: String,
+        text_span: Span,
+    },
     Bool(bool),
     None,
     /// A name, including `self`.

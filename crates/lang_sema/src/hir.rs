@@ -30,6 +30,40 @@ pub struct Program {
     /// The prelude's `ParseError`, the error type of `int.parse` and `float.parse`.
     pub parse_error: StructId,
     pub json: Option<JsonTypes>,
+    /// The `@route` components (Fang dialect).
+    pub routes: Vec<Route>,
+    /// The `css` literals (Fang dialect).
+    pub stylesheets: Vec<Stylesheet>,
+}
+
+/// `@route("/notes/{id}")` on a component (Fang dialect).
+#[derive(Clone, Debug)]
+pub struct Route {
+    /// `/notes/{id}`, or `*` for the page shown when nothing else matches.
+    pub path: String,
+    pub component: StructId,
+    /// How each field of the struct gets its value.
+    pub fields: Vec<RouteField>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RouteField {
+    /// The path segment with the field's name.
+    Path,
+    /// The query parameter with the field's name. If it is missing or does not fit: the field's
+    /// default, or `None`.
+    Query,
+    /// The field's default.
+    Default,
+}
+
+/// A `css` literal (Fang dialect). It styles the markup written in its file.
+#[derive(Clone, Debug)]
+pub struct Stylesheet {
+    pub text: String,
+    /// Where the text is, inside the quotes.
+    pub span: Span,
 }
 
 impl Program {

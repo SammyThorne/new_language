@@ -10,6 +10,7 @@ use super::{Checker, FnCx, error_expr};
 use crate::hir::{self, BinaryOp, ExprKind, UnaryOp};
 use crate::types::Ty;
 use lang_diag::{Diagnostic, Span, codes};
+use lang_syntax::ast;
 
 /// Where a constant is in being checked.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,6 +55,9 @@ impl Checker<'_, '_> {
                 }
                 None => this.expr(&mut cx, &decl.value, None),
             };
+            if matches!(decl.value.kind, ast::ExprKind::Css { .. }) {
+                return (value.ty != Ty::ERROR).then_some(value);
+            }
             match fold(&value) {
                 Ok(literal) => Some(literal),
                 Err(NotConst(None)) => None,

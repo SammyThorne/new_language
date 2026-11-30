@@ -19,7 +19,7 @@ pub fn lex(file: FileId, text: &str, diags: &mut Diagnostics) -> Vec<Token> {
 
 /// Lex a file of the Fang dialect: as `lex`, except that an f-string hole starting with
 /// `lambda` is a lambda with no format spec, so markup can hold `on:click={lambda: ...}`
-/// without parentheses.
+/// without parentheses, and that `css"""..."""` is a stylesheet.
 pub fn lex_with_lambda_holes(file: FileId, text: &str, diags: &mut Diagnostics) -> Vec<Token> {
     let mut lexer = Lexer::new(file, text, 0, diags);
     lexer.lambda_holes = true;
@@ -241,6 +241,15 @@ impl<'a> Lexer<'a> {
         if matches!(self.byte(0), Some(b'"' | b'\'')) && matches!(word, "r" | "R") {
             let value = self.string(start, true);
             self.push(TokenKind::Str(value), start, self.pos);
+            return;
+        }
+        if self.lambda_holes && word == "css" && matches!(self.byte(0), Some(b'"' | b'\'')) {
+            let quote = self.byte(0);
+            let open = if self.byte(1) == quote && self.byte(2) == quote { 3 } else { 1 };
+            let offset = self.base + self.pos + open;
+            // Backslashes belong to CSS, which has its own escapes.
+            let text = self.string(start, true);
+            self.push(TokenKind::Css { text, offset }, start, self.pos);
             return;
         }
         if matches!(self.byte(0), Some(b'"' | b'\''))

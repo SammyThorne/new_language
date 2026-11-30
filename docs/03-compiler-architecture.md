@@ -57,14 +57,16 @@ After the first public release a rename also means keeping the old extension wor
 
 The front end also checks Fang, a frontend language that shares Viper's syntax, types and these crates, and compiles to JavaScript (github.com/SammyThorne/Fang). `lang_sema::check_program_in` takes a `Dialect`; every other entry point, and the `viper` command, checks `Dialect::Viper`, which behaves exactly as before. The enum is defined in `lang_names` and re-exported as `lang_sema::Dialect`, so callers can select the dialect without changing the native default.
 
-`Dialect::Fang` changes three things:
+`Dialect::Fang` changes five things:
 
 - **More prelude.** `prelude_fang.lang` is appended to the prelude. It declares `trait Html(Display)`, `struct StaticHtml` (which implements it) and the `__h_` functions that build markup.
 - **Markup f-strings.** An f-string expected as `StaticHtml` or `Html` is parsed by `lang_syntax::markup` and rewritten into ordinary calls of the `__h_` functions, which are then checked as usual (`lang_sema/src/check/markup.rs`).
   - A component tag becomes a call with keyword arguments, so props get the usual argument checks.
   - The codes `F0100`–`F0302` in `lang_diag::codes` are reported only here.
-  - Nothing new reaches HIR, so code generation is unaffected.
+  - Markup reaches HIR as ordinary calls, so code generation is unaffected.
 - **`@extern` types.** `@extern` functions may take and return any type, because Fang's externs are JavaScript functions.
+- **Routes.** `@route("/notes/{id}")` is allowed on a `@component` struct (`check/component_route.rs`). Its fields are bound by the functions that bind an `@http` handler's parameters (`path_binding` and `query_binding` in `check/http.rs`). The routes are listed in `hir::Program::routes`, which native code generation does not read.
+- **Styles.** `lang_syntax::lex_with_lambda_holes` also lexes `css"..."`, and `parse_with_css` accepts it and `import "./x.css"`; `lex` and `parse` reject both. A literal's text goes to `hir::Program::stylesheets`, which native code generation does not read.
 
 ## Pipeline
 
