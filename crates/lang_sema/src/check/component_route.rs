@@ -73,7 +73,7 @@ impl<'m> Checker<'_, 'm> {
             );
             return None;
         }
-        let [ast::AnnotationArg { keyword: None, value: ast::AnnotationValue::Str(path), .. }] =
+        let [ast::AnnotationArg { keyword: None, value: ast::AnnotationValue::Str(path), .. }, options @ ..] =
             annotation.args.as_slice()
         else {
             self.route_error(
@@ -84,6 +84,34 @@ impl<'m> Checker<'_, 'm> {
             );
             return None;
         };
+        let prerender = match options {
+            [] => false,
+            [
+                ast::AnnotationArg {
+                    keyword: Some(ast::Ident { name, .. }),
+                    value: ast::AnnotationValue::Bool(value),
+                    ..
+                },
+            ] if name == "prerender" => *value,
+            _ => {
+                self.route_error(
+                    "after its path, `@route` takes only `prerender`",
+                    span,
+                    "not `prerender=True`",
+                    Some("for example `@route(\"/about\", prerender=True)`"),
+                );
+                return None;
+            }
+        };
+        if prerender && (path == "*" || path.contains('{')) {
+            self.route_error(
+                format!("`{path}` cannot be prerendered: it stands for many addresses"),
+                span,
+                "has `prerender=True`",
+                Some("a prerendered page has a path without `{name}` parts"),
+            );
+            return None;
+        }
         let names = if path == "*" { Vec::new() } else { self.path_names(path, span)? };
         for name in &names {
             let field = decl.fields.iter().find(|f| f.name.name == *name);
@@ -136,6 +164,6 @@ impl<'m> Checker<'_, 'm> {
             };
             fields.push(source);
         }
-        Some(hir::Route { path: path.clone(), component: id, fields, span })
+        Some(hir::Route { path: path.clone(), component: id, fields, prerender, span })
     }
 }

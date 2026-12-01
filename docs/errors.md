@@ -13,7 +13,7 @@ A test (`every_code_has_a_section` in `crates/lang_cli/tests/errors.rs`) fails w
 | [Names](#name-errors) | E0200 to E0204 | A name that is missing, repeated or used too early |
 | [Types and checking](#type-and-checking-errors) | E0300 to E0341 | Everything the type checker finds |
 | [Fang dialect](#fang-dialect-errors) | F0100 to F0307 | Markup and components, in Fang only |
-| [Warnings](#warnings) | W0001 to W0004, W0901 to W0903 | Code that compiles but is probably a mistake |
+| [Warnings](#warnings) | W0001 to W0004, W0901 to W0908 | Code that compiles but is probably a mistake |
 
 
 ## Lexical errors
@@ -1479,3 +1479,33 @@ warning[W0903]: no route matches the link to `/notes/abc`
 ```
 
 **What to do.** Correct the address, or add a route for it.
+
+### W0904: unsafe HTML
+
+In Fang only: a call of `unsafe_html`. Its text goes into the page as it is, so text that a user had a part in could run scripts there.
+
+**What to do.** Put text in a hole, where it is escaped, or build the markup. Where HTML is wanted, use text that is yours or that a sanitiser made.
+
+### W0905: image without alt
+
+In Fang only: an `<img>` without `alt`, which a screen reader describes by its file name.
+
+**What to do.** Say what the image shows, as in `alt="The office"`. An image that only decorates has `alt=""`.
+
+### W0906: unlabelled control
+
+In Fang only: an `<input>`, `<select>` or `<textarea>` that nothing labels, so that a screen reader cannot say what it is for.
+
+**What to do.** Put it in a `<label>`, give it an `id` that a label's `for` names, or add `aria-label`.
+
+### W0907: button without type
+
+In Fang only: a `<button>` in a `<form>` without `type`. Such a button submits the form when clicked.
+
+**What to do.** Write `type="submit"` if it should, and `type="button"` if not.
+
+### W0908: mouse only
+
+In Fang only: `on:click` on an element that the keyboard cannot reach, such as a `<div>`.
+
+**What to do.** Use a `<button>`, or a `<Link>` for an address. Otherwise give the element a `role` and `tabindex`, and handle keys too.

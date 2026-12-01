@@ -44,6 +44,8 @@ pub struct Route {
     pub component: StructId,
     /// How each field of the struct gets its value.
     pub fields: Vec<RouteField>,
+    /// `prerender=True`: the build writes the page's HTML.
+    pub prerender: bool,
     pub span: Span,
 }
 

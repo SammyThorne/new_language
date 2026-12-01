@@ -376,6 +376,27 @@ fn component_route_errors() {
 }
 
 #[test]
+fn component_routes_that_are_prerendered() {
+    for args in [
+        "\"/p/{{n}}\", prerender=True",
+        "\"*\", prerender=True",
+        "\"/p\", prerender=1",
+        "\"/p\", other=True",
+        "\"/p\", prerender=True, prerender=True",
+    ] {
+        let args = args.replace("{{n}}", "{n}");
+        let source = format!("@route({args})\n@component\nstruct Page:\n    n: int = 0\n\n{PAGE}");
+        let (_, found) = fang(&source);
+        assert_eq!(found.iter().map(|f| f.0).collect::<Vec<_>>(), [codes::BAD_ROUTE], "{args}: {found:?}");
+    }
+    for (args, expected) in [("\"/p\"", false), ("\"/p\", prerender=False", false), ("\"/p\", prerender=True", true)] {
+        let (program, found) = fang(&format!("@route({args})\n@component\nstruct Page:\n    n: int = 0\n\n{PAGE}"));
+        assert!(found.is_empty(), "{found:?}");
+        assert_eq!(program.unwrap().routes[0].prerender, expected, "{args}");
+    }
+}
+
+#[test]
 fn css_literals_are_listed_with_their_text_as_written() {
     let source = "const S = css\"\"\".a { content: \"\\201C\"; }\"\"\"\n\ndef main():\n    pass\n";
     let (program, found) = fang(source);

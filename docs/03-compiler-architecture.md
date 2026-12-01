@@ -66,7 +66,7 @@ The front end also checks Fang, a frontend language that shares Viper's syntax, 
   - Markup reaches HIR as ordinary calls, so code generation is unaffected.
 - **`@extern` types.** `@extern` functions may take and return any type, because Fang's externs are JavaScript functions.
 - **JavaScript libraries.** `@extern(module="m", name="f")` on a body-less function or a struct names a JavaScript function or class (`check/extern_js.rs`). `parse_with_css` also accepts methods inside an `@extern` struct; they become an `impl` block before checking. What a declaration names is in `extern_js` of `hir::Function` and `hir::StructDef`, which native code generation does not read.
-- **Routes.** `@route("/notes/{id}")` is allowed on a `@component` struct (`check/component_route.rs`). Its fields are bound by the functions that bind an `@http` handler's parameters (`path_binding` and `query_binding` in `check/http.rs`). The routes are listed in `hir::Program::routes`, which native code generation does not read.
+- **Routes.** `@route("/notes/{id}")` is allowed on a `@component` struct (`check/component_route.rs`). Its fields are bound by the functions that bind an `@http` handler's parameters (`path_binding` and `query_binding` in `check/http.rs`). `prerender=True` is allowed after the path, unless that has parameters. The routes are listed in `hir::Program::routes`, which native code generation does not read.
 - **Styles.** `lang_syntax::lex_with_lambda_holes` also lexes `css"..."`, and `parse_with_css` accepts it and `import "./x.css"`; `lex` and `parse` reject both. A literal's text goes to `hir::Program::stylesheets`, which native code generation does not read.
 
 ## Pipeline

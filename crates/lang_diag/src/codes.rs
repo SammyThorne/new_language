@@ -164,6 +164,16 @@ pub const MARKUP_AS_STR: &str = "W0901";
 pub const UNKEYED_LIST: &str = "W0902";
 /// A `Link` to a path that no `@route` matches.
 pub const DEAD_LINK: &str = "W0903";
+/// Text put in the page as markup by `unsafe_html`.
+pub const UNSAFE_HTML: &str = "W0904";
+/// An `img` without `alt`.
+pub const IMAGE_WITHOUT_ALT: &str = "W0905";
+/// A form control without a label.
+pub const UNLABELLED_CONTROL: &str = "W0906";
+/// A `button` without `type` in a form.
+pub const BUTTON_WITHOUT_TYPE: &str = "W0907";
+/// A click handler on an element that only a mouse can use.
+pub const MOUSE_ONLY: &str = "W0908";
 
 /// Codes exercised by the browser compiler's UI suite, not by native programs.
 /// The native suite verifies this list against the reserved F and W09 ranges.
@@ -184,6 +194,11 @@ pub const FANG_ONLY: &[&str] = &[
     MARKUP_AS_STR,
     UNKEYED_LIST,
     DEAD_LINK,
+    UNSAFE_HTML,
+    IMAGE_WITHOUT_ALT,
+    UNLABELLED_CONTROL,
+    BUTTON_WITHOUT_TYPE,
+    MOUSE_ONLY,
 ];
 
 /// A variable that is assigned but never read.
